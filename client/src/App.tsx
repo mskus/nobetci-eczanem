@@ -1,7 +1,7 @@
+import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Route, Switch, Router as WouterRouter } from "wouter";
-import { useHashLocation } from "wouter/use-hash-location";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./lib/i18n";
@@ -17,14 +17,38 @@ import HealthPortalTools from "./pages/HealthPortalTools";
 import EarthquakeTracker from "./pages/EarthquakeTracker";
 import Contact from "./pages/Contact";
 import AdminPanel from "./pages/AdminPanel";
+import TouristMedicineGuide from "./pages/TouristMedicineGuide";
 import NotFound from "./pages/NotFound";
 
 function Router() {
+  // Backward compatibility: redirect legacy /#/path bookmarks cleanly to /path
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash.startsWith("#/")) {
+      const cleanPath = window.location.hash.slice(1);
+      window.history.replaceState(null, "", cleanPath);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+  }, []);
+
   return (
-    <WouterRouter hook={useHashLocation}>
+    <WouterRouter>
       <SiteLayout>
         <Switch>
+          {/* Multilingual Clean Homepages */}
           <Route path="/" component={Home} />
+          <Route path="/en" component={Home} />
+          <Route path="/de" component={Home} />
+          <Route path="/ru" component={Home} />
+          <Route path="/ar" component={Home} />
+
+          {/* 5-Language Tourist Pharmacy & Medicine Equivalents Guide */}
+          <Route path="/turist-ilac-muadilleri-rehberi" component={TouristMedicineGuide} />
+          <Route path="/en/turkey-pharmacy-medicine-guide" component={TouristMedicineGuide} />
+          <Route path="/de/tuerkei-apotheke-medikamente-ratgeber" component={TouristMedicineGuide} />
+          <Route path="/ru/apteki-i-analogi-lekarstv-v-turtsii" component={TouristMedicineGuide} />
+          <Route path="/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya" component={TouristMedicineGuide} />
+
+          {/* Core Turkish Health Portal Routes */}
           <Route path="/deprem" component={EarthquakeTracker} />
           <Route path="/deprem-takibi" component={EarthquakeTracker} />
           <Route path="/en-yakin-hastane" component={NearestHospitals} />
@@ -44,6 +68,12 @@ function Router() {
           <Route path="/yonetim-kapisi-2026" component={AdminPanel} />
           <Route path="/admin" component={AdminPanel} />
           <Route path="/404" component={NotFound} />
+
+          {/* Clean Multilingual & Turkish SEO City/District Landing Pages */}
+          <Route path="/:lang/:citySlug/:districtRoute" component={Home} />
+          <Route path="/:lang/:cityRoute" component={Home} />
+          <Route path="/:citySlug/:districtRoute" component={Home} />
+          <Route path="/:cityRoute" component={Home} />
           <Route component={NotFound} />
         </Switch>
       </SiteLayout>

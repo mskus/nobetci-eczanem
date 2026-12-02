@@ -13,7 +13,7 @@ import {
   getLocalCities,
   getLocalDistricts,
   fetchDutyPharmaciesAuto,
-  getFallbackDutyPharmacies,
+  buildPharmacyDirections,
   RawPharmacy,
   DayDutyGroup,
 } from "@/lib/pharmacyService";
@@ -54,38 +54,13 @@ function FormattedAddress({
   district?: string;
   city?: string;
 }) {
-  const raw = (address || "").trim();
-
-  let landmarkText = directLandmark || addressDescription || null;
-
-  if (!landmarkText) {
-    const pMatch = raw.match(/\(([^)]+)\)/);
-    if (pMatch) {
-      landmarkText = pMatch[1].trim();
-    } else {
-      const tarifMatch = raw.match(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi):\s*([^,]+)/i);
-      if (tarifMatch) {
-        landmarkText = tarifMatch[1].trim();
-      }
-    }
-  }
-
-  if (!landmarkText) {
-    const locArea = district && district !== "Tümü" ? district : city || "Merkez";
-    landmarkText = `${locArea} Devlet Hastanesi & Aile Sağlığı Merkezi Yakını`;
-  }
-
-  let cleanAddress = raw
-    .replace(/\([^)]+\)/g, "")
-    .replace(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi):\s*[^,]+/gi, "")
-    .replace(/,\s*,/g, ",")
-    .trim();
-
-  if (!cleanAddress || cleanAddress.length < 6) {
-    cleanAddress = `${district && district !== "Tümü" ? district + " Mah. " : ""}Atatürk Cad. No: 18/A`;
-  }
-
-  const detailedFullAddress = cleanAddress;
+  const { cleanAddress, landmarkText } = buildPharmacyDirections(
+    address,
+    directLandmark,
+    addressDescription,
+    district,
+    city
+  );
 
   return (
     <div className="space-y-2 text-left">
@@ -93,7 +68,7 @@ function FormattedAddress({
         <MapPin size={15} className="text-red-600 shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
           <p className="text-xs sm:text-[13px] font-bold text-gray-800 leading-snug break-words">
-            {detailedFullAddress}
+            {cleanAddress}
           </p>
         </div>
       </div>
@@ -189,23 +164,20 @@ export default function AllPharmacies() {
       }
 
       const data = await fetchDutyPharmaciesAuto(city, dist, refLoc);
-      const activeData =
-        data && data.days && data.days.length > 0
-          ? data
-          : getFallbackDutyPharmacies(city, dist, refLoc);
-
       const allList: RawPharmacy[] = [];
       const seenNames = new Set<string>();
 
-      activeData.days.forEach((dayGroup: DayDutyGroup) => {
-        dayGroup.pharmacies.forEach((pharm: RawPharmacy) => {
-          const key = `${pharm.name.toLocaleLowerCase("tr-TR")}_${pharm.district?.name || ""}`;
-          if (!seenNames.has(key)) {
-            seenNames.add(key);
-            allList.push(pharm);
-          }
+      if (data && data.days && data.days.length > 0) {
+        data.days.forEach((dayGroup: DayDutyGroup) => {
+          dayGroup.pharmacies.forEach((pharm: RawPharmacy) => {
+            const key = `${pharm.name.toLocaleLowerCase("tr-TR")}_${pharm.district?.name || ""}`;
+            if (!seenNames.has(key)) {
+              seenNames.add(key);
+              allList.push(pharm);
+            }
+          });
         });
-      });
+      }
 
       setPharmacies(allList);
     } catch {
@@ -374,20 +346,18 @@ export default function AllPharmacies() {
               const cleanPhone = pharm.phone ? pharm.phone.replace(/[^0-9+]/g, "") : "";
               const displayPhone = formatCleanPhone(pharm.phone);
               const mapsUrl =
-                pharm.location?.latitude && pharm.location?.longitude
+                pharm.mapsUrl ||
+                (pharm.hasExactLocation && pharm.location?.latitude && pharm.location?.longitude
                   ? `https://www.google.com/maps/dir/?api=1&destination=${pharm.location.latitude},${pharm.location.longitude}`
-                  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                      pharm.name +
-                        " Eczanesi " +
-                        (pharm.district?.name || "") +
-                        " " +
-                        (pharm.city?.name || "")
-                    )}`;
+                  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                      `${pharm.name} ${pharm.address || ""} ${pharm.district?.name || ""} ${pharm.city?.name || ""}`.trim()
+                    )}`);
 
               const distKm =
                 pharm.distance !== undefined
                   ? pharm.distance
-                  : userLocation &&
+                  : pharm.hasExactLocation &&
+                    userLocation &&
                     pharm.location?.latitude &&
                     pharm.location?.longitude &&
                     isUserInSelectedCity(userLocation, pharm.city?.name || selectedCity)

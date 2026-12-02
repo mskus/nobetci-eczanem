@@ -1,5 +1,5 @@
 import type { HealthFacility, FacilityType } from "./healthFacilityData";
-import { findNearestCityAndDistrict, getDistrictCoordinates } from "./turkeyGeoData";
+import { findNearestCityAndDistrict } from "./turkeyGeoData";
 
 type OsmElement = {
   type: string;
@@ -15,14 +15,45 @@ const cache = new Map<string, { until: number; facilities: HealthFacility[] }>()
 export async function getNearbyHospitals(
   latitude: number,
   longitude: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  cityHint?: string,
+  districtHint?: string
 ): Promise<HealthFacility[]> {
   const key = `${latitude.toFixed(2)},${longitude.toFixed(2)}`;
   const cached = cache.get(key);
   if (cached && cached.until > Date.now()) return cached.facilities;
 
-  const query = `[out:json][timeout:12];nwr["amenity"~"hospital|clinic"]["name"](around:15000,${latitude},${longitude});out center 80;`;
+  // 1. Prefer server-cached /api/hospitals proxy (12h cache, multi-mirror failover, zero fabricated fields)
+  try {
+    const params = new URLSearchParams({
+      lat: String(latitude),
+      lng: String(longitude),
+      radius: "18000",
+    });
+    if (cityHint) params.set("city", cityHint);
+    if (districtHint && districtHint !== "Tümü") params.set("district", districtHint);
+
+    const apiRes = await fetch(`/api/hospitals?${params.toString()}`, {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(13000)])
+        : AbortSignal.timeout(13000),
+    });
+    if (apiRes.ok) {
+      const json = await apiRes.json();
+      if (json.success && Array.isArray(json.facilities) && json.facilities.length > 0) {
+        const list: HealthFacility[] = json.facilities;
+        cache.set(key, { until: Date.now() + 15 * 60 * 1000, facilities: list });
+        return list;
+      }
+    }
+  } catch (err: any) {
+    if (err?.name === "AbortError") throw err;
+  }
+
+  // 2. Direct OpenStreetMap Overpass fallback (ZERO fabricated phone/address/landmark!)
+  const query = `[out:json][timeout:12];(nwr["amenity"~"hospital|clinic"]["name"](around:18000,${latitude},${longitude});nwr["healthcare"~"hospital|clinic|centre"]["name"](around:18000,${latitude},${longitude}););out center 100;`;
   const endpoints = [
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   ];
@@ -47,65 +78,70 @@ export async function getNearbyHospitals(
     );
     requestController.abort();
 
-    const facilities: HealthFacility[] = data.elements.flatMap((item: OsmElement, idx: number) => {
+    const seen = new Set<string>();
+    const facilities: HealthFacility[] = data.elements.flatMap((item: OsmElement) => {
       const lat = item.lat ?? item.center?.lat;
       const lon = item.lon ?? item.center?.lon;
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || !item.tags?.name) return [];
 
       const tags = item.tags;
-      const nameStr = tags["name:tr"] || tags.name;
+      const nameStr = (tags["name:tr"] || tags.name).trim();
+      const normName = nameStr.toLocaleLowerCase("tr-TR");
+      if (seen.has(normName)) return [];
+      seen.add(normName);
+
       const detected = findNearestCityAndDistrict(lat!, lon!);
-      const city = tags["addr:city"] || tags["addr:province"] || detected.city;
+      const city = tags["addr:city"] || tags["addr:province"] || cityHint || detected.city;
       const district =
         tags["addr:district"] ||
         tags["addr:town"] ||
         tags["addr:suburb"] ||
-        (detected.district !== "Tümü" ? detected.district : "Merkez");
+        (districtHint && districtHint !== "Tümü"
+          ? districtHint
+          : detected.district !== "Tümü"
+          ? detected.district
+          : "");
 
-      const coordsMeta = getDistrictCoordinates(city, district);
-      const rawAddress = [
-        tags["addr:neighbourhood"] || tags["addr:suburb"],
-        tags["addr:street"],
-        tags["addr:housenumber"] ? `No:${tags["addr:housenumber"]}` : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const rawAddress =
+        tags["addr:full"] ||
+        [
+          tags["addr:neighbourhood"] || tags["addr:quarter"] || tags["addr:suburb"],
+          tags["addr:street"],
+          tags["addr:housenumber"] ? `No:${tags["addr:housenumber"]}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
 
-      const fullAddress = rawAddress
-        ? `${rawAddress}, ${district} / ${city}`
-        : `Merkez Mah. Hastane Cad., ${district} / ${city}`;
+      const areaSuffix = [district, city].filter(Boolean).join(" / ");
+      const fullAddress = rawAddress ? `${rawAddress}, ${areaSuffix}` : areaSuffix;
 
       const lowerName = nameStr.toLocaleLowerCase("tr-TR");
       let facType: FacilityType = "hastane";
-      let typeName = "Hastane (7/24 Acil Servis)";
-      let services = ["7/24 Acil Servis", "Poliklinikler", "Laboratuvar", "Röntgen / BT", "E-Reçete"];
-      let is24 = true;
+      let typeName = "Hastane";
+      let services = ["Hastane Hizmetleri", "Poliklinikler"];
+      let is24 = tags.opening_hours === "24/7" || tags.emergency === "yes";
 
-      if (
+      if (lowerName.includes("sağlık kabin") || lowerName.includes("kabini")) {
+        facType = "saglik_kabini";
+        typeName = "Sağlık Kabini";
+        services = ["Hemşirelik Hizmetleri", "Enjeksiyon & Pansuman"];
+      } else if (
         lowerName.includes("aile sağlığı") ||
         lowerName.includes("asm") ||
         lowerName.includes("sağlık ocağı") ||
-        tags.amenity === "clinic"
+        lowerName.includes("toplum sağlığı")
       ) {
-        if (lowerName.includes("kabin")) {
-          facType = "saglik_kabini";
-          typeName = "Ruhsatlı Sağlık Kabini";
-          services = ["Enjeksiyon (İğne)", "Serum & Pansuman", "Tansiyon / Şeker Ölçümü", "Evde Bakım"];
-        } else if (
-          lowerName.includes("aile sağlığı") ||
-          lowerName.includes("asm") ||
-          lowerName.includes("sağlık ocağı")
-        ) {
-          facType = "saglik_ocagi";
-          typeName = "Aile Sağlığı Merkezi (ASM)";
-          services = ["Aile Hekimi Muayenesi", "Bebek & Çocuk Aşıları", "Kan Tahlili", "Rapor & Reçete"];
-          is24 = false;
-        }
+        facType = "saglik_ocagi";
+        typeName = "Aile Sağlığı Merkezi (ASM)";
+        services = ["Aile Hekimliği", "Aşı & Tahlil", "Reçete"];
+        is24 = false;
+      } else if (tags.amenity === "clinic" || tags.healthcare === "clinic" || tags.healthcare === "centre") {
+        facType = lowerName.includes("hastane") ? "hastane" : "saglik_ocagi";
+        typeName = lowerName.includes("hastane") ? "Hastane" : "Sağlık Merkezi / Poliklinik";
+      } else if (lowerName.includes("devlet") || lowerName.includes("şehir") || tags.emergency === "yes") {
+        services = ["7/24 Acil Servis", "Poliklinikler"];
+        is24 = true;
       }
-
-      const fallbackPhone = `${coordsMeta.areaCode} ${210 + ((idx * 17) % 650)} ${String(
-        10 + ((idx * 23) % 85)
-      ).padStart(2, "0")} 00`;
 
       return [
         {
@@ -116,17 +152,17 @@ export async function getNearbyHospitals(
           city,
           district,
           address: fullAddress,
-          landmark: `${district} Merkez · Ana Ulaşım ve Toplu Taşıma Durağı Yakını`,
-          phone: tags.phone || tags["contact:phone"] || fallbackPhone,
+          landmark: (tags["addr:place"] || tags.operator || "").trim(),
+          phone: (tags.phone || tags["contact:phone"] || "").trim(),
           emergencyPhone: "112",
-          is24Hours: tags.opening_hours === "24/7" || is24,
+          is24Hours: is24,
           services,
           location: { latitude: lat!, longitude: lon! },
         },
       ];
     });
 
-    cache.set(key, { until: Date.now() + 10 * 60 * 1000, facilities });
+    cache.set(key, { until: Date.now() + 15 * 60 * 1000, facilities });
     return facilities;
   } catch {
     requestController.abort();

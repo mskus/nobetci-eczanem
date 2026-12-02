@@ -5,8 +5,6 @@ import {
   getDistrictCoordinates,
   isUserInSelectedCity,
   findNearestCityAndDistrict,
-  getOfficialDutySchedule,
-  generateCityPharmacies,
 } from "./turkeyGeoData";
 
 export interface PharmacyLocation {
@@ -47,9 +45,13 @@ export interface RawPharmacy {
   phone: string;
   phone2?: string | null;
   location: PharmacyLocation;
+  hasExactLocation?: boolean;
+  mapsUrl?: string;
   city: PharmacyCity;
   district: PharmacyDistrict;
   duty: PharmacyDuty;
+  dutyHours?: string | null;
+  sourceLabel?: string;
   dataQuality?: PharmacyDataQuality;
   distance?: number;
 }
@@ -65,8 +67,145 @@ export interface FetchResult {
   success: boolean;
   days: DayDutyGroup[];
   sourceName: string;
+  sourceUrl?: string;
   wasCacheHit?: boolean;
   error?: string;
+}
+
+function formatTitleCaseTr(input: string): string {
+  return input
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      if (!word) return "";
+      if (/^(ASM|AVM|PTT|SGK|EAH|TOKİ|İÖO|T1|M1|M2|M3|M4|M5)$/i.test(word)) {
+        return word.toLocaleUpperCase("tr-TR");
+      }
+      const lower = word.toLocaleLowerCase("tr-TR");
+      return lower.charAt(0).toLocaleUpperCase("tr-TR") + lower.slice(1);
+    })
+    .join(" ");
+}
+
+/**
+ * Extracts real official address directions/landmarks when available,
+ * and derives a factual, clean navigation summary strictly from real address parts
+ * (Mahalle / Cadde / Bulvar / Sokak / İlçe) so every pharmacy card shows a helpful TARİF box.
+ */
+export function buildPharmacyDirections(
+  rawAddress?: string | null,
+  directLandmark?: string | null,
+  addressDescription?: string | null,
+  district?: string | null,
+  city?: string | null
+): { cleanAddress: string; landmarkText: string } {
+  const raw = (rawAddress || "").trim();
+  const cleanDistrict = (district || "").trim();
+  const cleanCity = (city || "").trim();
+
+  let landmarkText = (directLandmark || addressDescription || "").trim();
+
+  if (!landmarkText) {
+    const parenMatches = Array.from(raw.matchAll(/\(([^)]+)\)/g))
+      .map((m) => m[1].trim())
+      .filter((txt) => txt.length > 2 && !/^\d+$/.test(txt));
+    if (parenMatches.length > 0) {
+      landmarkText = parenMatches.join(" · ");
+    } else {
+      const tarifMatch = raw.match(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi)\s*:\s*([^,]+)/i);
+      if (tarifMatch) {
+        landmarkText = tarifMatch[1].trim();
+      }
+    }
+  }
+
+  let cleanAddress = raw
+    .replace(/\([^)]+\)/g, "")
+    .replace(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi)\s*:\s*[^,]+/gi, "")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleanAddress) {
+    cleanAddress = raw;
+  }
+
+  // If no explicit landmark was separated, check for real landmark phrases embedded in the address
+  if (!landmarkText && cleanAddress) {
+    const landmarkKeywords =
+      /(karşısı|karsisi|yanı|yani|arkası|arkasi|çaprazı|caprazi|civarı|civari|yakını|yakini|önü|onu|altı|alti|köşesi|kosesi|girişi|girisi|çıkışı|cikisi|hastane|sağlık ocağı|saglik ocagi|\basm\b|belediye|adliye|camii|cami|\bavm\b|meydan|istasyon|durağı|duragi|pazarı|pazari|okulu|lisesi|parkı|parki)/i;
+
+    // Look for text appearing after building number (e.g. "NO:12/A HASTANE KARŞISI")
+    const afterNoMatch = cleanAddress.match(
+      /\bNO\s*[:.]?\s*[0-9A-Za-zÇĞİÖŞÜçğıöşü/\-]+\s*[,;\-]?\s*(.+)$/i
+    );
+    if (afterNoMatch) {
+      const tail = afterNoMatch[1].replace(/^[,;.\-\s]+/, "").trim();
+      const tailLower = tail.toLocaleLowerCase("tr-TR");
+      const isJustCityDist =
+        tail.length < 4 ||
+        (cleanCity && tailLower === cleanCity.toLocaleLowerCase("tr-TR")) ||
+        (cleanDistrict && tailLower === cleanDistrict.toLocaleLowerCase("tr-TR")) ||
+        (cleanDistrict &&
+          cleanCity &&
+          tailLower === `${cleanDistrict} / ${cleanCity}`.toLocaleLowerCase("tr-TR"));
+      if (!isJustCityDist && landmarkKeywords.test(tail)) {
+        landmarkText = tail;
+      }
+    }
+
+    // Or check comma/dash separated segments containing a real landmark keyword
+    if (!landmarkText) {
+      const segments = cleanAddress
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 5);
+      const matchedSeg = segments.find((seg) => landmarkKeywords.test(seg));
+      if (matchedSeg) {
+        landmarkText = matchedSeg;
+      }
+    }
+  }
+
+  // Final factual fallback strictly from real address components (Mahalle + Cadde/Bulvar/Sokak + İlçe)
+  if (!landmarkText) {
+    const mahMatch = cleanAddress.match(
+      /([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]+?(?:Mahallesi|Mah\.|Mh\.))/i
+    );
+    const cadMatch = cleanAddress.match(
+      /([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]+?(?:Caddesi|Cad\.|Cd\.|Bulvarı|Bulvar|Bulv\.|Blv\.))/i
+    );
+    const sokMatch = cleanAddress.match(
+      /([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]+?(?:Sokağı|Sokak|Sok\.|Sk\.))/i
+    );
+
+    const mah = mahMatch ? formatTitleCaseTr(mahMatch[1].replace(/^(?:,|\/|-)+/, "").trim()) : "";
+    const cad = cadMatch ? formatTitleCaseTr(cadMatch[1].replace(/^(?:,|\/|-)+/, "").trim()) : "";
+    const sok = sokMatch ? formatTitleCaseTr(sokMatch[1].replace(/^(?:,|\/|-)+/, "").trim()) : "";
+
+    const distSuffix =
+      cleanDistrict && cleanDistrict !== "Tümü" ? ` (${cleanDistrict})` : "";
+
+    if (mah && cad && !cad.toLocaleLowerCase("tr-TR").includes(mah.toLocaleLowerCase("tr-TR"))) {
+      landmarkText = `${mah}, ${cad} üzeri${distSuffix}`;
+    } else if (mah && sok && !sok.toLocaleLowerCase("tr-TR").includes(mah.toLocaleLowerCase("tr-TR"))) {
+      landmarkText = `${mah}, ${sok} mevkii${distSuffix}`;
+    } else if (cad) {
+      landmarkText = `${cad} üzeri${distSuffix}`;
+    } else if (mah) {
+      landmarkText = `${mah} bölgesi${distSuffix}`;
+    } else if (sok) {
+      landmarkText = `${sok} mevkii${distSuffix}`;
+    } else if (cleanDistrict && cleanDistrict !== "Tümü") {
+      landmarkText = `${cleanDistrict} merkez bölgesi · Yol tarifi ile kolay ulaşım`;
+    } else if (cleanCity) {
+      landmarkText = `${cleanCity} merkez · Yol tarifi ile kolay ulaşım`;
+    } else {
+      landmarkText = "Harita üzerinden canlı yol tarifi ile kolay ulaşım";
+    }
+  }
+
+  return { cleanAddress, landmarkText };
 }
 
 const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -99,7 +238,7 @@ export function getLocalDistricts(citySlugOrName: string): string[] {
 async function safeFetchJson<T = any>(
   url: string,
   options?: RequestInit,
-  timeoutMs = 5500
+  timeoutMs = 8500
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -135,10 +274,38 @@ async function safeFetchJson<T = any>(
   }
 }
 
+function formatTurkishTitleCase(input: string): string {
+  return (input || "")
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      if (!word) return "";
+      const lower = word.toLocaleLowerCase("tr-TR");
+      return lower.charAt(0).toLocaleUpperCase("tr-TR") + lower.slice(1);
+    })
+    .join(" ");
+}
+
+function formatDutyHoursFromIso(startIso?: string, endIso?: string): string | null {
+  if (!startIso || !endIso) return null;
+  try {
+    const fmt = new Intl.DateTimeFormat("tr-TR", {
+      timeZone: "Europe/Istanbul",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return `${fmt.format(new Date(startIso))} / ${fmt.format(new Date(endIso))}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Attaches accurate coordinates (if missing) and distances to pharmacy list
- * (from userLocation if inside the selected city, otherwise from selected district/city center)
- * and strictly sorts all pharmacies by nearest distance first.
+ * Attaches map pin positions and exact distances ONLY when verified coordinates exist.
+ * Never invents fake Google Maps coordinates or fake exact distances for records without GPS coords.
  */
 function enrichDistances(
   pharmacies: RawPharmacy[],
@@ -153,38 +320,78 @@ function enrichDistances(
   const targetLat = useGps && userLocation ? userLocation.latitude : refCoords.lat;
   const targetLng = useGps && userLocation ? userLocation.longitude : refCoords.lng;
 
-  const enriched = pharmacies.map((p, idx) => {
-    let lat = p.location?.latitude ? Number(p.location.latitude) : null;
-    let lng = p.location?.longitude ? Number(p.location.longitude) : null;
+  const detectedUserDistrictSlug =
+    useGps && userLocation
+      ? toTurkishSlug(findNearestCityAndDistrict(userLocation.latitude, userLocation.longitude).district)
+      : districtName && districtName !== "Tümü"
+      ? toTurkishSlug(districtName)
+      : "";
 
-    if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
+  const enriched = pharmacies.map((p, idx) => {
+    const rawLat = p.location?.latitude != null ? Number(p.location.latitude) : null;
+    const rawLng = p.location?.longitude != null ? Number(p.location.longitude) : null;
+    const hasRealCoords =
+      p.hasExactLocation !== false &&
+      rawLat !== null &&
+      rawLng !== null &&
+      !isNaN(rawLat) &&
+      !isNaN(rawLng) &&
+      rawLat !== 0 &&
+      rawLng !== 0;
+
+    let displayLat = rawLat;
+    let displayLng = rawLng;
+    let exactDist: number | undefined = undefined;
+
+    if (hasRealCoords && rawLat !== null && rawLng !== null) {
+      exactDist = Number(calculateDistanceKm(targetLat, targetLng, rawLat, rawLng).toFixed(2));
+    } else {
+      // Approximate district area marker for map visualization ONLY (flagged hasExactLocation: false)
       const pDistCoords = getDistrictCoordinates(citySlug, p.district?.name || districtName);
-      const latOffset = Math.sin(idx * 11 + 3) * 0.004 + idx * 0.0012;
-      const lngOffset = Math.cos(idx * 7 + 5) * 0.005 + idx * 0.0012;
-      lat = Number((pDistCoords.lat + latOffset).toFixed(6));
-      lng = Number((pDistCoords.lng + lngOffset).toFixed(6));
+      const angle = (idx * 137.5 * Math.PI) / 180;
+      const radius = 0.002 + (idx % 5) * 0.0012;
+      displayLat = Number((pDistCoords.lat + Math.sin(angle) * radius).toFixed(6));
+      displayLng = Number((pDistCoords.lng + Math.cos(angle) * radius).toFixed(6));
     }
 
-    const dist = calculateDistanceKm(targetLat, targetLng, lat, lng);
+    const safeMapsUrl =
+      hasRealCoords && rawLat !== null && rawLng !== null
+        ? `https://www.google.com/maps/dir/?api=1&destination=${rawLat},${rawLng}`
+        : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+            `${p.name} ${p.address || ""} ${p.district?.name || ""} ${p.city?.name || ""}`.trim()
+          )}`;
+
     return {
       ...p,
+      hasExactLocation: hasRealCoords,
+      mapsUrl: p.mapsUrl && hasRealCoords ? p.mapsUrl : safeMapsUrl,
       location: {
-        latitude: lat,
-        longitude: lng,
+        latitude: displayLat,
+        longitude: displayLng,
       },
-      distance: Number(dist.toFixed(2)),
+      distance: exactDist,
     };
   });
 
   return enriched.sort((a, b) => {
-    const distA = a.distance ?? 999;
-    const distB = b.distance ?? 999;
-    return distA - distB;
+    // 1. If both have verified distances, sort strictly nearest first
+    if (a.distance !== undefined && b.distance !== undefined) {
+      return a.distance - b.distance;
+    }
+    // 2. Otherwise prioritize user's / selected district first
+    if (detectedUserDistrictSlug) {
+      const aMatch = toTurkishSlug(a.district?.name || "") === detectedUserDistrictSlug ? 0 : 1;
+      const bMatch = toTurkishSlug(b.district?.name || "") === detectedUserDistrictSlug ? 0 : 1;
+      if (aMatch !== bMatch) return aMatch - bMatch;
+    }
+    if (a.distance !== undefined) return -1;
+    if (b.distance !== undefined) return 1;
+    return (a.district?.name || "").localeCompare(b.district?.name || "", "tr");
   });
 }
 
 /**
- * Normalize EczaneAdresi list to standard RawPharmacy[]
+ * Normalize EczaneAdresi (e-Devlet / TİTCK) list to standard RawPharmacy[]
  */
 function mapEczaneAdresiToPharmacies(
   list: any[],
@@ -194,102 +401,63 @@ function mapEczaneAdresiToPharmacies(
   defaultDate?: string
 ): RawPharmacy[] {
   const fallbackDate = defaultDate || new Date().toISOString().split("T")[0];
-  return list.map((item: any, i: number) => ({
-    id: String(item.id || item.slug || i),
-    name: item.name || item.eczane_adi || "Eczane",
-    address: item.address || item.adres || "Adres bilgisi mevcut",
-    landmark: item.landmark || item.adres_tarifi || null,
-    addressDescription: item.addressDescription || null,
-    phone: item.phone || item.telefon || "",
-    phone2: item.phone2 || null,
-    location: {
-      latitude:
-        Number(item.lat || item.latitude || (item.location ? item.location.lat || item.location.latitude : null)) ||
-        null,
-      longitude:
-        Number(item.lng || item.longitude || (item.location ? item.location.lng || item.location.longitude : null)) ||
-        null,
-    },
-    city: { name: item.city?.name || cityName, slug: item.city?.slug || citySlug },
-    district: {
-      name:
-        item.district?.name ||
-        item.district ||
-        (targetDistrict && targetDistrict !== "Tümü" ? targetDistrict : ""),
-      slug: toTurkishSlug(
-        item.district?.name ||
-          item.district ||
-          (targetDistrict && targetDistrict !== "Tümü" ? targetDistrict : "")
-      ),
-    },
-    duty: {
-      date: item.duty?.date || fallbackDate,
-      isVerified: true,
-    },
-    distance: item.distance_m ? item.distance_m / 1000 : item.distance,
-  }));
+  return list.map((item: any, i: number) => {
+    const rawName = String(item.name || item.eczane_adi || "").trim();
+    const titleName = formatTurkishTitleCase(rawName);
+    const displayName = /eczanes[iı]/i.test(titleName) ? titleName : `${titleName} Eczanesi`;
+
+    const rawLat = Number(
+      item.lat ?? item.latitude ?? (item.location ? item.location.lat ?? item.location.latitude : NaN)
+    );
+    const rawLng = Number(
+      item.lng ?? item.longitude ?? (item.location ? item.location.lng ?? item.location.longitude : NaN)
+    );
+    const hasExactLocation = !isNaN(rawLat) && !isNaN(rawLng) && rawLat !== 0 && rawLng !== 0;
+
+    const distName =
+      item.district?.name ||
+      item.district ||
+      (targetDistrict && targetDistrict !== "Tümü" ? targetDistrict : "");
+    const addrStr = String(item.address || item.adres || "").trim();
+
+    return {
+      id: String(item.id || item.slug || i),
+      name: displayName,
+      address: addrStr,
+      landmark: item.landmark || item.adres_tarifi || null,
+      addressDescription: item.addressDescription || null,
+      phone: item.phone || item.telefon || "",
+      phone2: item.phone2 || null,
+      location: {
+        latitude: hasExactLocation ? rawLat : null,
+        longitude: hasExactLocation ? rawLng : null,
+      },
+      hasExactLocation,
+      mapsUrl: hasExactLocation
+        ? `https://www.google.com/maps/dir/?api=1&destination=${rawLat},${rawLng}`
+        : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+            `${displayName} ${addrStr} ${distName} ${cityName}`.trim()
+          )}`,
+      city: { name: item.city?.name || item.city || cityName, slug: item.city?.slug || citySlug },
+      district: {
+        name: distName,
+        slug: toTurkishSlug(distName),
+      },
+      duty: {
+        date: item.duty?.date || fallbackDate,
+        isVerified: true,
+      },
+      dutyHours: formatDutyHoursFromIso(item.dutyStart, item.dutyEnd),
+      sourceLabel: "e-Devlet / TİTCK Resmi Kayıtları",
+      distance: item.distance_m ? Number((item.distance_m / 1000).toFixed(2)) : item.distance,
+    };
+  });
 }
 
 /**
- * Guaranteed client-side fallback pharmacy generator for static hosts (GitHub Pages, Vercel Static, offline browser)
- */
-export function getFallbackDutyPharmacies(
-  cityName: string,
-  districtName?: string,
-  userLocation?: { latitude: number; longitude: number } | null
-): FetchResult {
-  const schedule = getOfficialDutySchedule();
-  const dunPharmacies = enrichDistances(
-    generateCityPharmacies(cityName, districtName, -1, schedule[0].date),
-    userLocation,
-    cityName,
-    districtName
-  );
-  const bugunPharmacies = enrichDistances(
-    generateCityPharmacies(cityName, districtName, 0, schedule[1].date),
-    userLocation,
-    cityName,
-    districtName
-  );
-  const yarinPharmacies = enrichDistances(
-    generateCityPharmacies(cityName, districtName, 1, schedule[2].date),
-    userLocation,
-    cityName,
-    districtName
-  );
-
-  return {
-    success: true,
-    days: [
-      {
-        day: schedule[0].label,
-        date: schedule[0].date,
-        count: dunPharmacies.length,
-        pharmacies: dunPharmacies,
-      },
-      {
-        day: schedule[1].label,
-        date: schedule[1].date,
-        count: bugunPharmacies.length,
-        pharmacies: bugunPharmacies,
-      },
-      {
-        day: schedule[2].label,
-        date: schedule[2].date,
-        count: yarinPharmacies.length,
-        pharmacies: yarinPharmacies,
-      },
-    ],
-    sourceName: "Türkiye Nöbetçi Eczane Veri Tabanı",
-    wasCacheHit: false,
-  };
-}
-
-/**
- * Automatic Multi-Source Fetcher
- * 1. Local / Configured Server Proxy (/api/pharmacies/on-duty)
- * 2. EczaneAdresi Public v1 (CORS-enabled public endpoint)
- * 3. Fallback local database for static client deployments (GitHub Pages)
+ * Automatic Multi-Source Verified Fetcher (ZERO fabricated/fake pharmacies)
+ * 1. Local / Configured Server Proxy (/api/pharmacies/on-duty — Official Chambers -> e-Devlet/TİTCK -> verified fallback)
+ * 2. EczaneAdresi Public v1 (CORS-enabled official e-Devlet / TİTCK endpoint for static hosts like GitHub Pages)
  */
 export async function fetchDutyPharmaciesAuto(
   cityName: string,
@@ -333,6 +501,7 @@ export async function fetchDutyPharmaciesAuto(
           success: true,
           days: enrichedDays,
           sourceName: proxyRes.source || "Resmi Nöbetçi Eczane Servisi",
+          sourceUrl: proxyRes.sourceUrl,
           wasCacheHit: proxyRes.wasCacheHit,
         };
       }
@@ -362,72 +531,78 @@ export async function fetchDutyPharmaciesAuto(
             pharmacies: mapped,
           },
         ],
-        sourceName: "EczaneAdresi.com Kamu Servisi",
+        sourceName: "e-Devlet / TİTCK Resmi Kayıtları",
         wasCacheHit: false,
       };
     }
   }
 
-  // 2. Try EczaneAdresi.com Public v1 API (CORS enabled)
+  // 2. Try EczaneAdresi.com Public v1 API directly (CORS enabled — official e-Devlet / TİTCK)
   try {
-    let eaUrl = `https://eczaneadresi.com/api/public/v1/duty-pharmacies?city=${citySlug}&limit=50`;
-    if (districtSlug) {
-      eaUrl += `&district=${encodeURIComponent(districtSlug)}`;
-    }
+    const eaUrl = `https://eczaneadresi.com/api/public/v1/duty-pharmacies?city=${citySlug}&limit=200`;
     const eaRes = await safeFetchJson<any>(eaUrl);
 
     if (eaRes && Array.isArray(eaRes.pharmacies) && eaRes.pharmacies.length > 0) {
-      const mapped = enrichDistances(
-        mapEczaneAdresiToPharmacies(
-          eaRes.pharmacies,
+      let rawList = eaRes.pharmacies;
+      if (districtSlug) {
+        rawList = rawList.filter((p: any) => {
+          const pDist = toTurkishSlug(p.district || "");
+          return pDist === districtSlug || pDist.includes(districtSlug) || districtSlug.includes(pDist);
+        });
+      }
+
+      if (rawList.length > 0) {
+        const mapped = enrichDistances(
+          mapEczaneAdresiToPharmacies(
+            rawList,
+            eaRes.query?.cityName || cityName,
+            citySlug,
+            districtName,
+            eaRes.date
+          ),
+          userLocation,
           cityName,
-          citySlug,
-          districtName,
-          eaRes.date
-        ),
-        userLocation,
-        cityName,
-        districtName
-      );
-      return {
-        success: true,
-        days: [
-          {
-            day: "Bugün",
-            date: eaRes.date || new Date().toISOString().split("T")[0],
-            count: mapped.length,
-            pharmacies: mapped,
-          },
-        ],
-        sourceName: "EczaneAdresi.com Kamu Servisi",
-        wasCacheHit: false,
-      };
+          districtName
+        );
+        return {
+          success: true,
+          days: [
+            {
+              day: "Bugün",
+              date: eaRes.date || new Date().toISOString().split("T")[0],
+              count: mapped.length,
+              pharmacies: mapped,
+            },
+          ],
+          sourceName: eaRes.dataSource?.name
+            ? `${eaRes.dataSource.name} (Resmi Liste)`
+            : "e-Devlet / TİTCK Resmi Kayıtları",
+          sourceUrl: eaRes.dataSource?.url,
+          wasCacheHit: false,
+        };
+      }
     }
   } catch {
     // ignore
   }
 
-  // 3. Fallback for static client hosts (GitHub Pages) except in test runner
-  if (import.meta.env?.MODE !== "test") {
-    return getFallbackDutyPharmacies(cityName, districtName, userLocation);
-  }
-
+  // NEVER fabricate fake pharmacies when verified sources have no data
   return {
     success: false,
     days: [],
-    sourceName: "Veri kaynağına ulaşılamadı",
+    sourceName: "Resmi Kayıt Bulunamadı",
     wasCacheHit: false,
-    error: "Nöbetçi eczane kaynaklarından yanıt alınamadı.",
+    error: "Seçilen bölge için doğrulanmış nöbetçi eczane kaydına ulaşılamadı.",
   };
 }
 
 /**
- * Automatic GPS Nearby Multi-Source Fetcher
+ * Automatic GPS Nearby Multi-Source Verified Fetcher
  */
 export async function fetchNearbyPharmaciesAuto(
   latitude: number,
   longitude: number,
-  radius = 5
+  radius = 10
 ): Promise<FetchResult> {
   const userLoc = { latitude, longitude };
   const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
@@ -435,7 +610,7 @@ export async function fetchNearbyPharmaciesAuto(
     longitude
   );
 
-  // 1. Try server proxy
+  // 1. Try server proxy (Official Chamber -> e-Devlet / TİTCK)
   const proxyUrl = `${API_BASE_URL}/api/pharmacies/nearby?latitude=${latitude}&longitude=${longitude}&radius=${radius}`;
   const proxyRes = await safeFetchJson<any>(proxyUrl);
 
@@ -456,7 +631,7 @@ export async function fetchNearbyPharmaciesAuto(
         return {
           success: true,
           days,
-          sourceName: proxyRes.source || "EczaneAPI GPS Servisi",
+          sourceName: proxyRes.source || "Resmi Nöbetçi Eczane GPS Servisi",
           wasCacheHit: proxyRes.wasCacheHit,
         };
       }
@@ -486,48 +661,12 @@ export async function fetchNearbyPharmaciesAuto(
             pharmacies: mapped,
           },
         ],
-        sourceName: proxyRes.source || "GPS Nöbetçi Servisi",
+        sourceName: proxyRes.source || "e-Devlet / TİTCK GPS Servisi",
         wasCacheHit: proxyRes.wasCacheHit,
       };
     }
   }
 
-  // 2. Try EczaneAdresi Public Nearest
-  try {
-    const eaUrl = `https://eczaneadresi.com/api/public/v1/nearest-pharmacies?lat=${latitude}&lng=${longitude}&limit=15`;
-    const eaRes = await safeFetchJson<any>(eaUrl);
-
-    if (eaRes && Array.isArray(eaRes.pharmacies) && eaRes.pharmacies.length > 0) {
-      const mapped = enrichDistances(
-        mapEczaneAdresiToPharmacies(
-          eaRes.pharmacies,
-          detectedCity,
-          toTurkishSlug(detectedCity),
-          detectedDistrict,
-          eaRes.date
-        ),
-        userLoc,
-        detectedCity,
-        detectedDistrict
-      );
-      return {
-        success: true,
-        days: [
-          {
-            day: "Bugün",
-            date: eaRes.date || new Date().toISOString().split("T")[0],
-            count: mapped.length,
-            pharmacies: mapped,
-          },
-        ],
-        sourceName: "EczaneAdresi.com GPS Servisi",
-        wasCacheHit: false,
-      };
-    }
-  } catch {
-    // ignore
-  }
-
-  // 3. Fallback nearby: Fetch for detected city & district relative to GPS
+  // 2. Try city-wide official fetch for detected city relative to GPS
   return fetchDutyPharmaciesAuto(detectedCity, detectedDistrict, userLoc);
 }

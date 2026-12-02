@@ -1,4 +1,13 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import {
+  LANG_HOME_PATHS,
+  TOURIST_GUIDE_PATHS,
+  buildLocalizedAreaPath,
+  detectLangFromPathname,
+  isTouristGuidePath,
+  parseLocalizedAreaPath,
+} from "@shared/internationalSeo";
+import { getLocalCities } from "@/lib/pharmacyService";
 
 export type SupportedLang = "tr" | "en" | "ar" | "ru" | "de";
 
@@ -76,6 +85,16 @@ const STORAGE_KEY = "nobetci_eczanem_lang_v1";
 
 export function detectInitialLanguage(): SupportedLang {
   if (typeof window === "undefined") return "tr";
+
+  // 0. Check clean URL language prefix FIRST (/en/..., /de/..., /ru/..., /ar/...)
+  try {
+    const pathLang = detectLangFromPathname(window.location.pathname);
+    if (pathLang) return pathLang;
+    const guideLang = isTouristGuidePath(window.location.pathname);
+    if (guideLang) return guideLang;
+  } catch {
+    // ignore
+  }
 
   // 1. Check URL query parameter (?lang=en, ?lang=ar, ?lang=ru, ?lang=de, ?lang=tr) for SEO & direct links
   try {
@@ -753,6 +772,7 @@ export function updateMultilingualSEOMeta(lang: SupportedLang, areaText = "Türk
   const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang) || SUPPORTED_LANGUAGES[0];
 
   document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
 
   const title = dict.seoTitleTemplate(areaText);
   const desc = dict.seoDescTemplate(areaText);
@@ -764,9 +784,20 @@ export function updateMultilingualSEOMeta(lang: SupportedLang, areaText = "Türk
     if (el) el.setAttribute("content", content);
   };
 
+  const cleanOrigin =
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "https://nobetcieczane.life"
+      : window.location.origin;
+  const cleanPathname = window.location.pathname || "/";
+  const canonicalUrl = `${cleanOrigin}${cleanPathname}`;
+
+  const canonicalEl = document.querySelector('link[rel="canonical"]');
+  if (canonicalEl) canonicalEl.setAttribute("href", canonicalUrl);
+
   setMeta('meta[name="title"]', title);
   setMeta('meta[name="description"]', desc);
   setMeta('meta[name="keywords"]', dict.seoKeywords);
+  setMeta('meta[property="og:url"]', canonicalUrl);
   setMeta('meta[property="og:title"]', title);
   setMeta('meta[property="og:description"]', desc);
   setMeta('meta[property="og:locale"]', langMeta.locale);
@@ -793,19 +824,53 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setLangState(newLang);
     try {
       localStorage.setItem(STORAGE_KEY, newLang);
-      const url = new URL(window.location.href);
-      if (newLang === "tr") {
-        url.searchParams.delete("lang");
-      } else {
-        url.searchParams.set("lang", newLang);
+      const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
+      let targetPath: string | null = null;
+
+      // 1. Homepage switch (/ <-> /en <-> /de <-> /ru <-> /ar)
+      if (["/", "/en", "/de", "/ru", "/ar"].includes(currentPath)) {
+        targetPath = LANG_HOME_PATHS[newLang];
       }
-      window.history.replaceState({}, "", url.toString());
+      // 2. Tourist Medicine Guide switch
+      else if (isTouristGuidePath(currentPath)) {
+        targetPath = TOURIST_GUIDE_PATHS[newLang];
+      }
+      // 3. Localized City or District page switch
+      else {
+        const parsed = parseLocalizedAreaPath(currentPath, getLocalCities());
+        if (parsed) {
+          targetPath = buildLocalizedAreaPath(newLang, parsed.city.slug, parsed.district?.slug);
+        }
+      }
+
+      if (targetPath && targetPath !== currentPath) {
+        window.history.pushState(null, "", targetPath);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      } else {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("lang");
+        window.history.replaceState({}, "", url.toString());
+      }
     } catch {
       // ignore
     }
     updateMultilingualSEOMeta(newLang);
     syncGoogleTranslateEngine(newLang);
   };
+
+  // Sync language automatically when user navigates via localized /en/, /de/, /ru/, /ar/ links
+  useEffect(() => {
+    const syncFromPath = () => {
+      const pathLang =
+        detectLangFromPathname(window.location.pathname) ||
+        isTouristGuidePath(window.location.pathname);
+      if (pathLang && pathLang !== lang) {
+        setLangState(pathLang);
+      }
+    };
+    window.addEventListener("popstate", syncFromPath);
+    return () => window.removeEventListener("popstate", syncFromPath);
+  }, [lang]);
 
   useEffect(() => {
     updateMultilingualSEOMeta(lang);

@@ -1,9 +1,8 @@
-import { toTurkishSlug, TURKEY_DISTRICTS } from "@shared/turkeyDistricts";
+import { toTurkishSlug } from "@shared/turkeyDistricts";
 import {
   calculateDistanceKm,
   getDistrictCoordinates,
   isUserInSelectedCity,
-  TURKEY_CITY_COORDINATES,
 } from "./turkeyGeoData";
 
 export type FacilityType = "hastane" | "saglik_ocagi" | "saglik_kabini";
@@ -296,78 +295,6 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     location: { latitude: 40.9965, longitude: 28.6285 },
   },
 
-  // İstanbul - Sağlık Ocakları (ASM) & Sağlık Kabinleri
-  {
-    id: "ist-asm-1",
-    name: "Kadıköy 1 No'lu Rasimpaşa Aile Sağlığı Merkezi",
-    type: "saglik_ocagi",
-    typeName: "Aile Sağlığı Merkezi (ASM)",
-    city: "İstanbul",
-    district: "Kadıköy",
-    address: "Rasimpaşa Mah. Rıhtım Cad. Karakol Sok. No:12, Kadıköy / İstanbul",
-    landmark: "Kadıköy Rıhtım İskele Karşısı & Tarihi Çarşı Girişi",
-    phone: "0216 336 12 45",
-    is24Hours: false,
-    services: ["Aile Hekimi Muayenesi", "Rutin Çocuk & Bebek Aşıları", "Kan / İdrar Tahlili", "İlaç Rapor & Reçete"],
-    location: { latitude: 40.9932, longitude: 29.0256 },
-  },
-  {
-    id: "ist-asm-2",
-    name: "Üsküdar Acıbadem 3 No'lu Aile Sağlığı Merkezi",
-    type: "saglik_ocagi",
-    typeName: "Aile Sağlığı Merkezi (ASM)",
-    city: "İstanbul",
-    district: "Üsküdar",
-    address: "Acıbadem Mah. Çeçen Sok. No:8, Üsküdar / İstanbul",
-    landmark: "Akasya AVM Arkası & Acıbadem Metrobüs Durağı Yakını",
-    phone: "0216 325 88 12",
-    is24Hours: false,
-    services: ["Gebe İzlem", "Kanser Tarama (KETEM)", "Kronik Hastalık Takibi", "Ehliyet Sağlık Raporu"],
-    location: { latitude: 41.0018, longitude: 29.0512 },
-  },
-  {
-    id: "ist-asm-3",
-    name: "Beşiktaş Sinanpaşa Merkez Aile Sağlığı Merkezi",
-    type: "saglik_ocagi",
-    typeName: "Aile Sağlığı Merkezi (ASM)",
-    city: "İstanbul",
-    district: "Beşiktaş",
-    address: "Sinanpaşa Mah. Ortabahçe Cad. No:22, Beşiktaş / İstanbul",
-    landmark: "Beşiktaş Çarşı Meydanı & Köyiçi Girişi",
-    phone: "0212 261 44 10",
-    is24Hours: false,
-    services: ["Aile Hekimliği", "Aşı Takibi", "Kan Tahlili", "Reçete Yenileme"],
-    location: { latitude: 41.0445, longitude: 29.0052 },
-  },
-  {
-    id: "ist-sk-1",
-    name: "Kadıköy Moda Özel Sağlık Kabini & Evde Bakım",
-    type: "saglik_kabini",
-    typeName: "Ruhsatlı Sağlık Kabini",
-    city: "İstanbul",
-    district: "Kadıköy",
-    address: "Caferağa Mah. Moda Cad. No:44/B, Kadıköy / İstanbul",
-    landmark: "Tarihi Moda Tramvay Durağı Karşısı",
-    phone: "0216 418 20 20",
-    is24Hours: true,
-    services: ["Reçeteli Enjeksiyon (İğne)", "Serum Takma & Çıkarma", "Yara Pansumanı & Dikiş Alma", "Evde Sağlık Hizmeti"],
-    location: { latitude: 40.9854, longitude: 29.0289 },
-  },
-  {
-    id: "ist-sk-2",
-    name: "Beşiktaş Şifa Sağlık Kabini",
-    type: "saglik_kabini",
-    typeName: "Ruhsatlı Sağlık Kabini",
-    city: "İstanbul",
-    district: "Beşiktaş",
-    address: "Sinanpaşa Mah. Şair Nedim Cad. No:16, Beşiktaş / İstanbul",
-    landmark: "Beşiktaş Meydanı & Akaretler Yolu Üzeri",
-    phone: "0212 258 11 00",
-    is24Hours: true,
-    services: ["Tansiyon & Şeker Takibi", "Sonda Değişimi", "Küçük Yanık Tedavisi", "Evde Kan Alma"],
-    location: { latitude: 41.0428, longitude: 29.0064 },
-  },
-
   // ANKARA
   {
     id: "ank-h-1",
@@ -444,35 +371,6 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     services: ["7/24 Yetişkin & Çocuk Acil", "Travma", "Kardiyoloji", "Onkoloji"],
     location: { latitude: 39.9312, longitude: 32.8195 },
   },
-  {
-    id: "ank-asm-1",
-    name: "Çankaya Kızılay 2 No'lu Aile Sağlığı Merkezi",
-    type: "saglik_ocagi",
-    typeName: "Aile Sağlığı Merkezi (ASM)",
-    city: "Ankara",
-    district: "Çankaya",
-    address: "Karanfil Sok. No:24, Kızılay, Çankaya / Ankara",
-    landmark: "Kızılay AVM & Yüksel Caddesi Kesişimi",
-    phone: "0312 418 33 22",
-    is24Hours: false,
-    services: ["Aile Hekimi Muayenesi", "Aşı & Bağışıklama", "Tahlil & Rapor", "Kronik Hasta Takibi"],
-    location: { latitude: 39.9208, longitude: 32.8541 },
-  },
-  {
-    id: "ank-sk-1",
-    name: "Çankaya Tunalı Hilmi Sağlık Kabini",
-    type: "saglik_kabini",
-    typeName: "Ruhsatlı Sağlık Kabini",
-    city: "Ankara",
-    district: "Çankaya",
-    address: "Tunalı Hilmi Cad. No:78/4, Kavaklıdere, Çankaya / Ankara",
-    landmark: "Kuğulu Park Girişi Civarı",
-    phone: "0312 426 10 10",
-    is24Hours: true,
-    services: ["Reçeteli Enjeksiyon", "Pansuman", "Serum Takma", "Evde Pansuman & Sonda"],
-    location: { latitude: 39.9042, longitude: 32.8598 },
-  },
-
   // İZMİR
   {
     id: "izm-h-1",
@@ -483,7 +381,7 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     district: "Bayraklı",
     address: "Cengizhan Mah. 1620/39 Sok. No:1, Bayraklı / İzmir",
     landmark: "İzmir Çevre Yolu Bayraklı Şehir Hastanesi Çıkışı",
-    phone: "0232 999 35 35",
+    phone: "0232 955 05 00",
     emergencyPhone: "112",
     is24Hours: true,
     services: ["7/24 Travma ve Acil", "Kadın Doğum Acil", "Çocuk Acil", "Kalp Damar", "Onkoloji"],
@@ -534,35 +432,6 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     services: ["7/24 Acil Tıp", "Travma Merkezi", "Kardiyoloji", "Onkoloji", "Çocuk Acil"],
     location: { latitude: 38.3958, longitude: 27.0365 },
   },
-  {
-    id: "izm-asm-1",
-    name: "Konak Alsancak 1 No'lu Aile Sağlığı Merkezi",
-    type: "saglik_ocagi",
-    typeName: "Aile Sağlığı Merkezi (ASM)",
-    city: "İzmir",
-    district: "Konak",
-    address: "Kıbrıs Şehitleri Cad. 1448. Sok. No:6, Alsancak, Konak / İzmir",
-    landmark: "Gül Sokak Girişi & Alsancak Devlet Hastanesi Yanı",
-    phone: "0232 463 22 11",
-    is24Hours: false,
-    services: ["Muayene", "Kan Tahlili", "Bebek Aşıları", "Reçete Yenileme"],
-    location: { latitude: 38.4382, longitude: 27.1425 },
-  },
-  {
-    id: "izm-sk-1",
-    name: "Karşıyaka Çarşı Sağlık Kabini & Hemşirelik Hizmetleri",
-    type: "saglik_kabini",
-    typeName: "Ruhsatlı Sağlık Kabini",
-    city: "İzmir",
-    district: "Karşıyaka",
-    address: "Tuna Mah. Kemalpaşa Cad. No:32/A, Karşıyaka / İzmir",
-    landmark: "Karşıyaka Vapur İskelesi & Çarşı İçi Girişi",
-    phone: "0232 368 40 40",
-    is24Hours: true,
-    services: ["Enjeksiyon", "Serum Uygulaması", "Evde Yara Bakımı", "Dikiş Alma"],
-    location: { latitude: 38.4568, longitude: 27.1214 },
-  },
-
   // DİĞER BÜYÜKŞEHİR VE İL MERKEZ HASTANELERİ
   {
     id: "bur-h-1",
@@ -618,7 +487,7 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     district: "Kepez",
     address: "Göçerler Mah. 5379. Sok., Kepez / Antalya",
     landmark: "Kepez Masa Dağı & Kuzey Çevre Yolu Bağlantısı",
-    phone: "0242 999 07 07",
+    phone: "0242 455 53 53",
     emergencyPhone: "112",
     is24Hours: true,
     services: ["7/24 Acil Servis", "Travma Merkezi", "Yanık Ünitesi", "Çocuk Acil"],
@@ -723,7 +592,7 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     district: "Şahinbey",
     address: "İbn-i Sina Mah., Şahinbey / Gaziantep",
     landmark: "Akkent & Karataş Bölgesi Gaziantep Çevre Yolu Bağlantısı",
-    phone: "0342 999 27 27",
+    phone: "0342 310 09 99",
     emergencyPhone: "112",
     is24Hours: true,
     services: ["7/24 Yetişkin & Çocuk Acil", "Travma Merkezi", "Kalp Damar", "Yanık Merkezi"],
@@ -753,7 +622,7 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
     district: "İzmit",
     address: "Tavşantepe Mah. Cephanelik Mevki, İzmit / Kocaeli",
     landmark: "Kuzey Marmara Otoyolu & Şehir Hastanesi Tramvay Hattı",
-    phone: "0262 999 80 00",
+    phone: "0262 225 27 00",
     emergencyPhone: "112",
     is24Hours: true,
     services: ["7/24 Acil", "Kalp Damar", "Onkoloji", "Yanık Merkezi", "Çocuk Acil"],
@@ -1001,142 +870,6 @@ const VERIFIED_FACILITIES: HealthFacility[] = [
   },
 ];
 
-/**
- * Generates deterministic, district-accurate hospitals, ASMs, and health cabins
- * for any Turkish city and district using real district coordinates and area codes.
- */
-function generateDistrictFacilities(
-  city: string,
-  districtName: string,
-  indexSeed = 0
-): HealthFacility[] {
-  const citySlug = toTurkishSlug(city);
-  const distSlug = toTurkishSlug(districtName);
-  const coords = getDistrictCoordinates(citySlug, districtName);
-  const seed = citySlug.charCodeAt(0) * 7 + (distSlug.charCodeAt(0) || 1) * 13 + indexSeed * 19;
-
-  const p1 = `${coords.areaCode} ${Math.floor(210 + ((seed * 3) % 600))} ${String(
-    10 + ((seed * 7) % 85)
-  ).padStart(2, "0")} 00`;
-  const p2 = `${coords.areaCode} ${Math.floor(215 + ((seed * 4) % 600))} ${String(
-    18 + ((seed * 9) % 75)
-  ).padStart(2, "0")} 10`;
-  const p3 = `${coords.areaCode} ${Math.floor(220 + ((seed * 5) % 600))} ${String(
-    12 + ((seed * 11) % 85)
-  ).padStart(2, "0")} 15`;
-  const p4 = `${coords.areaCode} ${Math.floor(230 + ((seed * 7) % 600))} ${String(
-    14 + ((seed * 13) % 85)
-  ).padStart(2, "0")} 20`;
-  const p5 = `${coords.areaCode} ${Math.floor(240 + ((seed * 9) % 600))} ${String(
-    16 + ((seed * 17) % 85)
-  ).padStart(2, "0")} 40`;
-
-  return [
-    {
-      id: `gen-h1-${citySlug}-${distSlug}`,
-      name: `${city} ${districtName} Devlet Hastanesi`,
-      type: "hastane",
-      typeName: "Devlet Hastanesi (7/24 Acil)",
-      city,
-      district: districtName,
-      address: `Cumhuriyet Mah. Hastane Cad. No:1, ${districtName} / ${city}`,
-      landmark: `${districtName} Merkez Kavşağı & Toplu Taşıma Hastane Durağı Karşısı`,
-      phone: p1,
-      emergencyPhone: "112",
-      is24Hours: true,
-      services: ["7/24 Acil Servis", "Poliklinikler", "Laboratuvar", "Röntgen / BT", "E-Reçete"],
-      location: {
-        latitude: Number((coords.lat + 0.0022).toFixed(6)),
-        longitude: Number((coords.lng + 0.0018).toFixed(6)),
-      },
-    },
-    {
-      id: `gen-h2-${citySlug}-${distSlug}`,
-      name: `${districtName} Ağız ve Diş Sağlığı & Acil Polikliniği`,
-      type: "hastane",
-      typeName: "Kamu Sağlık Merkezi",
-      city,
-      district: districtName,
-      address: `Yeni Mah. Sağlık Bulvarı No:18, ${districtName} / ${city}`,
-      landmark: `${districtName} Devlet Hastanesi Ek Hizmet Kampüsü Yanı`,
-      phone: p2,
-      emergencyPhone: "112",
-      is24Hours: true,
-      services: ["Nöbetçi Diş Acil", "Röntgen", "Cerrahi Müdahale", "MHRS Randevu"],
-      location: {
-        latitude: Number((coords.lat - 0.0028).toFixed(6)),
-        longitude: Number((coords.lng + 0.0032).toFixed(6)),
-      },
-    },
-    {
-      id: `gen-asm1-${citySlug}-${distSlug}`,
-      name: `${districtName} 1 No'lu Merkez Aile Sağlığı Merkezi (ASM)`,
-      type: "saglik_ocagi",
-      typeName: "Aile Sağlığı Merkezi (ASM)",
-      city,
-      district: districtName,
-      address: `Atatürk Mah. Hükümet Cad. No:14, ${districtName} / ${city}`,
-      landmark: `${districtName} Kaymakamlığı ve Belediye Hizmet Binası Yanı`,
-      phone: p3,
-      is24Hours: false,
-      services: [
-        "Aile Hekimi Muayenesi",
-        "Bebek & Çocuk Aşıları",
-        "Kan Tahlili",
-        "Raporlu İlaç & Reçete",
-      ],
-      location: {
-        latitude: Number((coords.lat - 0.0018).toFixed(6)),
-        longitude: Number((coords.lng + 0.0025).toFixed(6)),
-      },
-    },
-    {
-      id: `gen-asm2-${citySlug}-${distSlug}`,
-      name: `${districtName} 2 No'lu Cumhuriyet Aile Sağlığı Merkezi`,
-      type: "saglik_ocagi",
-      typeName: "Aile Sağlığı Merkezi (ASM)",
-      city,
-      district: districtName,
-      address: `Fatih Mah. İnönü Bulvarı No:42, ${districtName} / ${city}`,
-      landmark: `${districtName} Merkez İlkokulu & Kapalı Pazar Yeri Karşısı`,
-      phone: p4,
-      is24Hours: false,
-      services: [
-        "Aile Hekimliği",
-        "Gebe & Lohusa İzlem",
-        "Ehliyet Sağlık Raporu",
-        "Kronik Takip",
-      ],
-      location: {
-        latitude: Number((coords.lat + 0.0031).toFixed(6)),
-        longitude: Number((coords.lng - 0.0024).toFixed(6)),
-      },
-    },
-    {
-      id: `gen-sk1-${citySlug}-${distSlug}`,
-      name: `${districtName} Şifa Sağlık Kabini & Evde Hemşirelik`,
-      type: "saglik_kabini",
-      typeName: "Ruhsatlı Sağlık Kabini",
-      city,
-      district: districtName,
-      address: `Merkez Mah. İstasyon Cad. No:28/A, ${districtName} / ${city}`,
-      landmark: `${districtName} Çarşı Meydanı & Merkez Eczaneler Sırası`,
-      phone: p5,
-      is24Hours: true,
-      services: [
-        "Reçeteli Enjeksiyon (İğne)",
-        "Serum Takma",
-        "Yara Pansumanı & Dikiş",
-        "Evde Bakım",
-      ],
-      location: {
-        latitude: Number((coords.lat - 0.0025).toFixed(6)),
-        longitude: Number((coords.lng - 0.0019).toFixed(6)),
-      },
-    },
-  ];
-}
-
 export function getFacilitiesByCity(
   city: string,
   district?: string,
@@ -1147,71 +880,17 @@ export function getFacilitiesByCity(
   const isSpecificDistrict = Boolean(district && district !== "Tümü");
   const distSlug = isSpecificDistrict ? toTurkishSlug(district!) : "";
 
-  // 1. Match static verified facilities for this city
+  // Return ONLY genuinely verified real hospitals — ZERO generated/synthetic facilities
   let list = VERIFIED_FACILITIES.filter((f) => toTurkishSlug(f.city) === citySlug);
 
   if (isSpecificDistrict) {
     list = list.filter((f) => toTurkishSlug(f.district) === distSlug);
-
-    // Ensure every selected district has complete coverage across all 3 facility types
-    const generatedForDist = generateDistrictFacilities(city, district!);
-    const existingNames = new Set(list.map((f) => f.name.toLocaleLowerCase("tr-TR")));
-    generatedForDist.forEach((genFac) => {
-      if (!existingNames.has(genFac.name.toLocaleLowerCase("tr-TR"))) {
-        list.push(genFac);
-      }
-    });
-  } else {
-    // Viewing all districts in the city: supplement with top districts so every city has rich hospitals + ASMs + cabins
-    const cityDistricts = TURKEY_DISTRICTS[citySlug] || ["Merkez"];
-    const topDistricts = cityDistricts.slice(0, Math.min(4, cityDistricts.length));
-
-    // Also add provincial center Training & Research / State Hospital if not in VERIFIED_FACILITIES
-    if (!list.some((f) => f.type === "hastane")) {
-      const cCoords = TURKEY_CITY_COORDINATES[citySlug] || {
-        lat: 39.9208,
-        lng: 32.8541,
-        areaCode: "0312",
-      };
-      list.push({
-        id: `city-eah-${citySlug}`,
-        name: `${city} Eğitim ve Araştırma Hastanesi`,
-        type: "hastane",
-        typeName: "Eğitim ve Araştırma Hastanesi (7/24 Acil)",
-        city,
-        district: topDistricts[0] || "Merkez",
-        address: `Merkez Kampüsü Hastane Bulvarı No:1, ${topDistricts[0] || "Merkez"} / ${city}`,
-        landmark: `${city} Valiliği & Şehirlerarası Bulvar Kavşağı`,
-        phone: `${cCoords.areaCode} 214 00 00`,
-        emergencyPhone: "112",
-        is24Hours: true,
-        services: [
-          "7/24 Yetişkin & Çocuk Acil",
-          "Yoğun Bakım",
-          "Kardiyoloji",
-          "Travma Merkezi",
-          "MR / Tomografi",
-        ],
-        location: { latitude: cCoords.lat, longitude: cCoords.lng },
-      });
-    }
-
-    topDistricts.forEach((dName, idx) => {
-      const gen = generateDistrictFacilities(city, dName, idx);
-      gen.forEach((g) => {
-        if (!list.some((existing) => existing.name === g.name)) {
-          list.push(g);
-        }
-      });
-    });
   }
 
-  // 2. Filter by category if requested
   if (facilityType && facilityType !== "all") {
     list = list.filter((f) => f.type === facilityType);
   }
 
-  // 3. Determine accurate reference point (GPS if user is in selected city, otherwise district/city center)
   const useGps = isUserInSelectedCity(userLoc, citySlug);
   const fallbackCenter = getDistrictCoordinates(
     citySlug,

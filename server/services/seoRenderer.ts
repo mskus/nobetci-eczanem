@@ -1,0 +1,1175 @@
+import { TURKEY_DISTRICTS, toTurkishSlug } from "../../shared/turkeyDistricts.js";
+import {
+  ALL_SEO_LANGS,
+  FOREIGN_SEO_LANGS,
+  LANG_HOME_PATHS,
+  TOURIST_CITY_NAMES,
+  TOURIST_DISTRICTS,
+  TOURIST_GUIDE_PATHS,
+  TURKEY_MEDICINE_EQUIVALENTS,
+  buildLocalizedAreaPath,
+  getLocalizedCityName,
+  getLocalizedDistrictName,
+  isTouristGuidePath,
+  parseLocalizedAreaPath,
+  type SeoLang,
+} from "../../shared/internationalSeo.js";
+import { getOfficialChamberPharmacies } from "./officialChambersApi.js";
+import { getEczaneAdresiDutyPharmacies } from "./eczaneAdresiApi.js";
+
+export const SITE_ORIGIN = "https://nobetcieczane.life";
+export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-nobetci-eczanem.jpg`;
+export const INDEXNOW_KEY = "nobetcieczanelife2026indexnowkey";
+
+export interface CityRecord {
+  name: string;
+  slug: string;
+}
+
+interface SsrPharmacy {
+  name: string;
+  address: string;
+  phone: string;
+  district: string;
+  city: string;
+  lat: number | null;
+  lng: number | null;
+  landmark?: string | null;
+}
+
+interface StaticPageMeta {
+  title: string;
+  description: string;
+  h1: string;
+  lead: string;
+  breadcrumbName: string;
+  noindex?: boolean;
+}
+
+const STATIC_ROUTES: Record<string, StaticPageMeta> = {
+  "/en-yakin-hastane": {
+    title: "En Yakın 7/24 Acil Hastane ve ASM Bul | Nöbetçi Eczanem",
+    description:
+      "Türkiye genelinde konumunuza en yakın devlet hastaneleri, şehir hastaneleri, 7/24 acil servisler ve Aile Sağlığı Merkezlerini (ASM) canlı haritada bulun.",
+    h1: "En Yakın 7/24 Acil Hastane, Devlet Hastanesi ve Sağlık Ocağı (ASM)",
+    lead: "GPS konumunuz veya il/ilçe seçiminize göre size en yakın acil servisleri, kamu hastanelerini ve Aile Sağlığı Merkezlerini mesafe sırasıyla görüntüleyin.",
+    breadcrumbName: "En Yakın Hastane ve Acil Servis",
+  },
+  "/tum-eczaneler": {
+    title: "81 İl Tüm Nöbetçi Eczaneler ve Rehber | Nöbetçi Eczanem",
+    description:
+      "Türkiye'nin 81 il ve 973 ilçesindeki açık nöbetçi eczaneleri tek ekranda arayın. Güncel adres tarifi, telefon numarası ve Google Haritalar yol tarifi.",
+    h1: "81 İl Tüm Nöbetçi Eczaneler Rehberi",
+    lead: "İl ve ilçe seçerek bugün nöbetçi olan tüm eczanelerin adres, telefon ve yol tarifi bilgilerine anında ulaşın.",
+    breadcrumbName: "Tüm Eczaneler",
+  },
+  "/saglik-araclari": {
+    title: "SGK Katkı Payı, İlaç Etkileşim & Sağlık Araçları | Nöbetçi Eczanem",
+    description:
+      "SGK reçete katkı payı hesaplayıcı, ilaç etkileşim kontrolü, hava kalitesi ve polen endeksi, Kızılay kan bağışı noktaları ve 7/24 acil ilk yardım rehberi.",
+    h1: "Ücretsiz Online Sağlık Araçları ve Hesaplayıcılar",
+    lead: "SGK ilaç katılım payı, ilaç-ilaç etkileşim kontrolü, TİTCK geri çekme duyuruları, hava kalitesi ve ilk yardım rehberine tek noktadan erişin.",
+    breadcrumbName: "Sağlık Araçları",
+  },
+  "/sgk-katki-payi-hesaplayici": {
+    title: "SGK İlaç Katkı Payı ve Muayene Ücreti Hesaplayıcı 2026",
+    description:
+      "Çalışan (%20) ve emekli (%10) SGK reçete ilaç katılım payı, muayene ücreti ve eczane ödenecek tutarını saniyeler içinde hesaplayın.",
+    h1: "SGK İlaç Katkı Payı ve Reçete Ücreti Hesaplayıcı",
+    lead: "Emekli ve çalışan hastalar için devlet, eğitim araştırma ve özel hastane muayene katılım payları ile ilaç katkı payını hesaplayın.",
+    breadcrumbName: "SGK Katkı Payı Hesaplayıcı",
+  },
+  "/hava-kalitesi-polen": {
+    title: "Canlı Hava Kalitesi (AQI) ve Polen Endeksi | Nöbetçi Eczanem",
+    description:
+      "Türkiye 81 il için anlık hava kalitesi indeksi (AQI), PM2.5, PM10 değerleri ve alerji/polen yoğunluğu tahminleri.",
+    h1: "Canlı Hava Kalitesi (AQI) ve Polen Yoğunluğu Takibi",
+    lead: "Astım ve alerji hastaları için güncel hava kalitesi, partikül değerleri ve polen uyarılarını anlık takip edin.",
+    breadcrumbName: "Hava Kalitesi ve Polen",
+  },
+  "/titck-ilac-geri-cekme": {
+    title: "TİTCK İlaç Geri Çekme Duyuruları | Nöbetçi Eczanem",
+    description:
+      "Sağlık Bakanlığı TİTCK tarafından yayımlanan güncel ilaç geri çekme, parti blokajı ve güvenli kullanım duyurularını takip edin.",
+    h1: "TİTCK Güncel İlaç Geri Çekme ve Güvenlik Duyuruları",
+    lead: "Türkiye İlaç ve Tıbbi Cihaz Kurumu (TİTCK) resmi geri çekme ve ürün güvenliği bildirimlerini inceleyin.",
+    breadcrumbName: "TİTCK İlaç Geri Çekme",
+  },
+  "/ilac-etkilesim": {
+    title: "İlaç Etkileşim Kontrol Aracı | Nöbetçi Eczanem",
+    description:
+      "Birlikte kullandığınız ilaçların olası etkileşim risklerini, dikkat edilmesi gereken etken madde uyarılarını hızlıca kontrol edin.",
+    h1: "İlaç-İlaç Etkileşim Kontrol ve Güvenlik Rehberi",
+    lead: "Kullandığınız ilaçların etken maddeleri arasındaki olası etkileşimleri inceleyin ve eczacınıza danışmadan ilaç değişikliği yapmayın.",
+    breadcrumbName: "İlaç Etkileşim Kontrolü",
+  },
+  "/kan-bagisi": {
+    title: "En Yakın Kızılay Kan Bağışı Noktaları | Nöbetçi Eczanem",
+    description:
+      "Türkiye genelinde en yakın Kızılay kan bağışı merkezleri, çalışma saatleri ve kan bağışı şartları hakkında güncel bilgiler.",
+    h1: "Kızılay Kan Bağışı Merkezleri ve Bağış Rehberi",
+    lead: "Size en yakın kan bağışı noktalarını, kan grubu uyumluluğunu ve bağış öncesi dikkat edilmesi gereken kuralları öğrenin.",
+    breadcrumbName: "Kan Bağışı Noktaları",
+  },
+  "/ilk-yardim": {
+    title: "Acil İlk Yardım Rehberi (112) | Nöbetçi Eczanem",
+    description:
+      "Zehirlenme, yanık, boğulma, kalp krizi, kırık ve kanama durumlarında 112 Acil gelene kadar uygulanması gereken hayat kurtarıcı ilk yardım adımları.",
+    h1: "7/24 Acil İlk Yardım ve Müdahale Rehberi",
+    lead: "Acil durumlarda 112'yi aradıktan sonra doğru ve güvenli ilk yardım adımlarını adım adım inceleyin.",
+    breadcrumbName: "Acil İlk Yardım Rehberi",
+  },
+  "/turkiyede-saglik": {
+    title: "Türkiye Sağlık İstatistikleri ve Eczane Verileri | Nöbetçi Eczanem",
+    description:
+      "Türkiye 81 il eczane dağılımı, hastane yatak kapasiteleri, 112 acil sağlık verileri ve sağlık sistemi göstergeleri.",
+    h1: "Türkiye'de Sağlık, Eczane ve Hastane İstatistikleri",
+    lead: "81 ilin eczane sayısı, hastane altyapısı ve acil sağlık hizmetlerine dair güncel karşılaştırmalı veriler.",
+    breadcrumbName: "Türkiye'de Sağlık",
+  },
+  "/blog": {
+    title: "2026 Güncel İlaç Fiyatları ve Sağlık Rehberi | Nöbetçi Eczanem",
+    description:
+      "2026 güncel TİTCK ilaç fiyatları, reçete türleri, etken madde rehberi, SGK geri ödeme bilgileri ve uzman sağlık yazıları.",
+    h1: "2026 Güncel İlaç Fiyatları, Etken Maddeler ve Sağlık Blogu",
+    lead: "Sık aranan ilaçların güncel perakende satış fiyatlarını, reçete kategorilerini ve güvenli kullanım rehberlerini inceleyin.",
+    breadcrumbName: "İlaç Fiyatları ve Rehber",
+  },
+  "/deprem": {
+    title: "Son Depremler Canlı Takip (AFAD & Kandilli) | Nöbetçi Eczanem",
+    description:
+      "Türkiye ve yakın çevresindeki son depremler canlı listesi. AFAD ve Kandilli Rasathanesi anlık büyüklük, derinlik ve acil toplanma bilgileri.",
+    h1: "Türkiye Son Depremler Canlı Takip Haritası",
+    lead: "AFAD ve Kandilli kaynaklı anlık deprem verilerini, büyüklük ve konum bilgilerini canlı takip edin.",
+    breadcrumbName: "Son Depremler",
+  },
+  "/deprem-takibi": {
+    title: "Son Depremler Canlı Takip (AFAD & Kandilli) | Nöbetçi Eczanem",
+    description:
+      "Türkiye ve yakın çevresindeki son depremler canlı listesi. AFAD ve Kandilli Rasathanesi anlık büyüklük, derinlik ve acil toplanma bilgileri.",
+    h1: "Türkiye Son Depremler Canlı Takip Haritası",
+    lead: "AFAD ve Kandilli kaynaklı anlık deprem verilerini canlı harita üzerinde takip edin.",
+    breadcrumbName: "Deprem Takibi",
+  },
+  "/veri-kaynaklari": {
+    title: "Resmi Veri Kaynakları ve Güncelleme Politikası | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem verilerinin bölge eczacı odaları, e-Devlet ve TİTCK resmi kaynaklarından nasıl doğrulandığı ve güncellendiği hakkında bilgi.",
+    h1: "Resmi Veri Kaynakları ve Doğrulama Politikası",
+    lead: "Tüm nöbetçi eczane listeleri ilgili ilin resmi Eczacı Odası ve e-Devlet / TİTCK kayıtlarıyla günlük olarak senkronize edilir.",
+    breadcrumbName: "Veri Kaynakları",
+  },
+  "/reklam-ver": {
+    title: "Reklam ve İş Birliği | Nöbetçi Eczanem",
+    description:
+      "Türkiye genelinde 81 ilden acil sağlık ve nöbetçi eczane arayan kullanıcılara ulaşmak için Nöbetçi Eczanem reklam ve iş birliği seçenekleri.",
+    h1: "Nöbetçi Eczanem Reklam ve İş Birliği",
+    lead: "Sağlık sektörü markaları ve yerel işletmeler için yüksek görünürlüklü reklam alanları hakkında bilgi alın.",
+    breadcrumbName: "Reklam Ver",
+  },
+  "/iletisim": {
+    title: "İletişim ve Geri Bildirim | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem ekibiyle iletişime geçin. Eczane bilgisi düzeltme, öneri, teknik destek ve iş birliği taleplerinizi iletin.",
+    h1: "İletişim – Nöbetçi Eczanem",
+    lead: "Eczane adres/telefon güncellemesi, teknik geri bildirim veya iş birliği talepleriniz için bize yazın.",
+    breadcrumbName: "İletişim",
+  },
+  "/admin": {
+    title: "Yönetim Paneli | Nöbetçi Eczanem",
+    description: "Nöbetçi Eczanem yönetim paneli.",
+    h1: "Yönetim Paneli",
+    lead: "Yetkili erişim alanı.",
+    breadcrumbName: "Yönetim",
+    noindex: true,
+  },
+  "/yonetim-kapisi-2026": {
+    title: "Yönetim Paneli | Nöbetçi Eczanem",
+    description: "Nöbetçi Eczanem yönetim paneli.",
+    h1: "Yönetim Paneli",
+    lead: "Yetkili erişim alanı.",
+    breadcrumbName: "Yönetim",
+    noindex: true,
+  },
+};
+
+const LANG_OG_LOCALE: Record<SeoLang, string> = {
+  tr: "tr_TR",
+  en: "en_US",
+  de: "de_DE",
+  ru: "ru_RU",
+  ar: "ar_SA",
+};
+
+const LANG_BCP47: Record<SeoLang, string> = {
+  tr: "tr-TR",
+  en: "en-US",
+  de: "de-DE",
+  ru: "ru-RU",
+  ar: "ar-SA",
+};
+
+function escapeHtml(input: string): string {
+  return String(input || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeJsonLd(obj: unknown): string {
+  return JSON.stringify(obj).replace(/<\/script/gi, "<\\/script");
+}
+
+function formatTodayForLang(lang: SeoLang): string {
+  const localeMap: Record<SeoLang, string> = {
+    tr: "tr-TR",
+    en: "en-GB",
+    de: "de-DE",
+    ru: "ru-RU",
+    ar: "ar-EG",
+  };
+  try {
+    return new Intl.DateTimeFormat(localeMap[lang] || "tr-TR", {
+      timeZone: "Europe/Istanbul",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().split("T")[0];
+  }
+}
+
+async function fetchSsrPharmaciesWithTimeout(
+  cityName: string,
+  citySlug: string,
+  districtName?: string,
+  timeoutMs = 2500
+): Promise<SsrPharmacy[]> {
+  const run = async (): Promise<SsrPharmacy[]> => {
+    try {
+      const chamberRes = await getOfficialChamberPharmacies(citySlug, districtName);
+      if (chamberRes && chamberRes.pharmacies.length > 0) {
+        return chamberRes.pharmacies.slice(0, 40).map((p: any) => ({
+          name: String(p.name || "").trim(),
+          address: String(p.address || "").trim(),
+          phone: String(p.phone || "").trim(),
+          district: String(p.district?.name || districtName || "").trim(),
+          city: String(p.city?.name || cityName).trim(),
+          lat: typeof p.location?.latitude === "number" ? p.location.latitude : null,
+          lng: typeof p.location?.longitude === "number" ? p.location.longitude : null,
+          landmark: p.landmark || p.addressDescription || null,
+        }));
+      }
+    } catch {
+      // fall through
+    }
+
+    try {
+      const eaData = await getEczaneAdresiDutyPharmacies({
+        city: citySlug,
+        district: districtName,
+        limit: 60,
+      });
+      const list = eaData.pharmacies || eaData.data || (Array.isArray(eaData) ? eaData : []);
+      if (Array.isArray(list) && list.length > 0) {
+        return list.slice(0, 40).map((item: any) => {
+          const rawName = String(item.name || item.eczane_adi || "").trim();
+          const name = /eczanes[iı]/i.test(rawName) ? rawName : `${rawName} Eczanesi`;
+          const lat = Number(item.lat ?? item.latitude ?? NaN);
+          const lng = Number(item.lng ?? item.longitude ?? NaN);
+          return {
+            name,
+            address: String(item.address || item.adres || "").trim(),
+            phone: String(item.phone || item.telefon || "").trim(),
+            district: String(item.district?.name || item.district || districtName || "").trim(),
+            city: String(item.city?.name || item.city || cityName).trim(),
+            lat: !isNaN(lat) && lat !== 0 ? lat : null,
+            lng: !isNaN(lng) && lng !== 0 ? lng : null,
+            landmark: item.landmark || item.adres_tarifi || null,
+          };
+        });
+      }
+    } catch {
+      // return empty safely
+    }
+
+    return [];
+  };
+
+  return await Promise.race([
+    run(),
+    new Promise<SsrPharmacy[]>((resolve) => setTimeout(() => resolve([]), timeoutMs)),
+  ]);
+}
+
+function buildCityLinksHtml(citiesData: CityRecord[], lang: SeoLang): string {
+  const list =
+    lang === "tr"
+      ? citiesData
+      : citiesData.filter((c) => Boolean(TOURIST_CITY_NAMES[toTurkishSlug(c.slug || c.name)]));
+  const headingMap: Record<SeoLang, string> = {
+    tr: "81 İl Nöbetçi Eczane Rehberi",
+    en: "24/7 Pharmacies on Duty by City in Turkey",
+    de: "24h Notdienst-Apotheken nach Städten in der Türkei",
+    ru: "Дежурные аптеки по городам Турции (24/7)",
+    ar: "صيدليات مناوبة حسب المدن في تركيا (24 ساعة)",
+  };
+  const labelSuffix: Record<SeoLang, string> = {
+    tr: "Nöbetçi Eczane",
+    en: "Pharmacy on Duty",
+    de: "Notdienst-Apotheke",
+    ru: "Дежурная аптека",
+    ar: "صيدلية مناوبة",
+  };
+
+  const items = list
+    .map((c) => {
+      const href = buildLocalizedAreaPath(lang, c.slug);
+      const localName = getLocalizedCityName(lang, c.slug, c.name);
+      return `<li><a href="${escapeHtml(href)}">${escapeHtml(localName)} ${labelSuffix[lang]}</a></li>`;
+    })
+    .join("");
+
+  return `<section aria-label="${escapeHtml(headingMap[lang])}"><h2>${escapeHtml(headingMap[lang])}</h2><ul>${items}</ul></section>`;
+}
+
+function buildDistrictLinksHtml(city: CityRecord, lang: SeoLang): string {
+  const citySlug = toTurkishSlug(city.slug || city.name);
+  const districts = TURKEY_DISTRICTS[citySlug] || [];
+  if (districts.length === 0) return "";
+  const localCity = getLocalizedCityName(lang, citySlug, city.name);
+  const suffixMap: Record<SeoLang, string> = {
+    tr: "Nöbetçi Eczane",
+    en: "Pharmacy on Duty",
+    de: "Notdienst-Apotheke",
+    ru: "Дежурная аптека",
+    ar: "صيدلية مناوبة",
+  };
+  const items = districts
+    .map((d) => {
+      const dSlug = toTurkishSlug(d);
+      const href = buildLocalizedAreaPath(lang, citySlug, dSlug);
+      const localDist = getLocalizedDistrictName(lang, citySlug, dSlug, d);
+      return `<li><a href="${escapeHtml(href)}">${escapeHtml(localCity)} ${escapeHtml(localDist)} ${suffixMap[lang]}</a></li>`;
+    })
+    .join("");
+  return `<section><h2>${escapeHtml(localCity)}</h2><ul>${items}</ul></section>`;
+}
+
+function buildCoreNavHtml(lang: SeoLang): string {
+  const guideHref = TOURIST_GUIDE_PATHS[lang];
+  const guideLabel: Record<SeoLang, string> = {
+    tr: "Turist İlaç Muadilleri Rehberi",
+    en: "Turkey Pharmacy & Medicine Equivalents Guide",
+    de: "Türkei Apotheken- & Medikamenten-Ratgeber",
+    ru: "Аналоги лекарств и аптеки в Турции",
+    ar: "دليل الصيدليات وبدائل الأدوية في تركيا",
+  };
+  return `<nav aria-label="Main Navigation">
+    <a href="${LANG_HOME_PATHS[lang]}">Home</a>
+    <a href="${guideHref}">${escapeHtml(guideLabel[lang])}</a>
+    <a href="/en-yakin-hastane">24/7 Emergency Hospitals</a>
+    <a href="/blog">Medicine Prices</a>
+    <a href="/">TR</a>
+    <a href="/en">EN</a>
+    <a href="/de">DE</a>
+    <a href="/ru">RU</a>
+    <a href="/ar">AR</a>
+  </nav>`;
+}
+
+function buildPharmacyListHtml(
+  pharmacies: SsrPharmacy[],
+  areaLabel: string,
+  todayLabel: string,
+  lang: SeoLang
+): string {
+  const dirLabel: Record<SeoLang, string> = {
+    tr: "Yol Tarifi Al",
+    en: "Get Directions",
+    de: "Route starten",
+    ru: "Проложить маршрут",
+    ar: "اتجاهات الخريطة",
+  };
+  if (pharmacies.length === 0) {
+    return `<p>${escapeHtml(todayLabel)} · ${escapeHtml(areaLabel)}</p>`;
+  }
+
+  const cards = pharmacies
+    .map((p) => {
+      const telHref = p.phone ? `tel:${p.phone.replace(/[^0-9+]/g, "")}` : "";
+      const mapHref =
+        p.lat && p.lng
+          ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`
+          : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${p.name} ${p.address} ${p.district} ${p.city}`)}`;
+      return `<article>
+        <h3>${escapeHtml(p.name)}</h3>
+        <p>${escapeHtml(p.district ? `${p.district}, ${p.city}` : p.city)} — ${escapeHtml(p.address)}</p>
+        ${p.landmark ? `<p>${escapeHtml(p.landmark)}</p>` : ""}
+        ${p.phone ? `<p><a href="${escapeHtml(telHref)}">${escapeHtml(p.phone)}</a></p>` : ""}
+        <p><a href="${escapeHtml(mapHref)}" rel="nofollow noopener">${dirLabel[lang]}</a></p>
+      </article>`;
+    })
+    .join("");
+
+  return `<section>
+    <h2>${escapeHtml(todayLabel)} – ${escapeHtml(areaLabel)} (${pharmacies.length})</h2>
+    ${cards}
+  </section>`;
+}
+
+interface HreflangCluster {
+  tr: string;
+  en: string;
+  de: string;
+  ru: string;
+  ar: string;
+  xDefault?: string;
+}
+
+function replaceMetaTags(
+  html: string,
+  opts: {
+    title: string;
+    description: string;
+    canonicalUrl: string;
+    lang: SeoLang;
+    robots?: string;
+    hreflangs?: HreflangCluster;
+    jsonLdGraph?: unknown[];
+    bodyHtml: string;
+  }
+): string {
+  const safeTitle = escapeHtml(opts.title);
+  const safeDesc = escapeHtml(opts.description);
+  const safeCanonical = escapeHtml(opts.canonicalUrl);
+  const robotsVal =
+    opts.robots || "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1";
+  const dir = opts.lang === "ar" ? "rtl" : "ltr";
+
+  let out = html;
+
+  out = out.replace(
+    /<html\s+[^>]*>/i,
+    `<html lang="${escapeHtml(opts.lang)}" dir="${dir}">`
+  );
+
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+  out = out.replace(
+    /<meta\s+name="title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="title" content="${safeTitle}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="description" content="${safeDesc}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="robots" content="${escapeHtml(robotsVal)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="googlebot" content="${escapeHtml(robotsVal)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${safeCanonical}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:url" content="${safeCanonical}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:title" content="${safeTitle}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:description" content="${safeDesc}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:locale"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:locale" content="${LANG_OG_LOCALE[opts.lang]}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:title" content="${safeTitle}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:description" content="${safeDesc}" />`
+  );
+
+  // Sync 5-way hreflang links cleanly
+  const hl: HreflangCluster = opts.hreflangs || {
+    tr: opts.canonicalUrl.split("?")[0],
+    en: `${SITE_ORIGIN}/en`,
+    de: `${SITE_ORIGIN}/de`,
+    ru: `${SITE_ORIGIN}/ru`,
+    ar: `${SITE_ORIGIN}/ar`,
+    xDefault: `${SITE_ORIGIN}/`,
+  };
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="tr"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="tr" href="${escapeHtml(hl.tr)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="tr-TR"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="tr-TR" href="${escapeHtml(hl.tr)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="en"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="en" href="${escapeHtml(hl.en)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="ar"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="ar" href="${escapeHtml(hl.ar)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="ru"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="ru" href="${escapeHtml(hl.ru)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="de"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="de" href="${escapeHtml(hl.de)}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="alternate"\s+hreflang="x-default"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtml(hl.xDefault || hl.tr)}" />`
+  );
+
+  if (opts.jsonLdGraph && opts.jsonLdGraph.length > 0) {
+    const jsonLdBlock = `<script type="application/ld+json">${safeJsonLd({
+      "@context": "https://schema.org",
+      "@graph": opts.jsonLdGraph,
+    })}</script>`;
+    out = out.replace(
+      /<!--\s*SSR_JSONLD_START\s*-->[\s\S]*?<!--\s*SSR_JSONLD_END\s*-->/,
+      `<!-- SSR_JSONLD_START -->\n    ${jsonLdBlock}\n    <!-- SSR_JSONLD_END -->`
+    );
+  }
+
+  if (out.includes("<!-- SSR_BODY -->")) {
+    out = out.replace("<!-- SSR_BODY -->", opts.bodyHtml);
+  } else {
+    out = out.replace(/<div id="root"><\/div>/i, `<div id="root">${opts.bodyHtml}</div>`);
+  }
+
+  return out;
+}
+
+function buildLocalizedAreaSeoCopy(
+  lang: SeoLang,
+  localCity: string,
+  localDistrict: string | null,
+  todayLabel: string,
+  count: number
+): { title: string; description: string; h1: string; faqQ1: string; faqA1: string; faqQ2: string; faqA2: string } {
+  const areaLabel = localDistrict ? `${localDistrict}, ${localCity}` : localCity;
+  const countStr = count > 0 ? ` (${count})` : "";
+
+  switch (lang) {
+    case "en":
+      return {
+        title: localDistrict
+          ? `${localDistrict} Pharmacy on Duty – ${localCity} 24/7 Open`
+          : `${localCity} Pharmacy on Duty – 24/7 Open Pharmacies Today`,
+        description: `Verified 24/7 open pharmacies on duty (Nöbetçi Eczane) in ${areaLabel}${countStr} for ${todayLabel}. Live GPS map, phone numbers & Google Maps directions.`,
+        h1: `${areaLabel} – 24/7 Pharmacy on Duty (Nöbetçi Eczane) · ${todayLabel}`,
+        faqQ1: `What hours are pharmacies on duty (Nöbetçi Eczane) open in ${areaLabel}?`,
+        faqA1: `On-duty pharmacies in ${areaLabel} stay open all night from 19:00 until 09:00 the next morning, and 24 hours on Sundays and public holidays.`,
+        faqQ2: `Can tourists buy medicine at a Nöbetçi Eczane in ${areaLabel}?`,
+        faqA2: `Yes, tourists can buy over-the-counter medicines (painkillers, cold, allergy, sunburn) directly. Antibiotics strictly require a Turkish doctor's prescription.`,
+      };
+    case "de":
+      return {
+        title: localDistrict
+          ? `Notdienst-Apotheke ${localDistrict} – ${localCity} 24h Offen`
+          : `Notdienst-Apotheke ${localCity} – Heute 24h Geöffnet`,
+        description: `Aktuelle 24h Notdienst-Apotheken (Nöbetçi Eczane) in ${areaLabel}${countStr} am ${todayLabel}. Interaktive Karte, Telefonnummern & Google Maps Route.`,
+        h1: `${areaLabel} – 24h Notdienst-Apotheken (Nöbetçi Eczane) · ${todayLabel}`,
+        faqQ1: `Wie lange sind Notdienst-Apotheken in ${areaLabel} geöffnet?`,
+        faqA1: `Notdienst-Apotheken (Nöbetçi Eczane) in ${areaLabel} sind durchgehend von 19:00 Uhr bis 09:00 Uhr am nächsten Morgen sowie sonn- und feiertags 24 Stunden geöffnet.`,
+        faqQ2: `Welche Medikamente bekommen Urlauber in Apotheken in ${areaLabel}?`,
+        faqA2: `Schmerzmittel, Erkältungs-, Magen- und Allergiemittel sind rezeptfrei erhältlich. Antibiotika erfordern in der Türkei zwingend ein türkisches Arztrezept.`,
+      };
+    case "ru":
+      return {
+        title: localDistrict
+          ? `Дежурная аптека ${localDistrict} (${localCity}) – 24/7 Сегодня`
+          : `Дежурные аптеки ${localCity} – Открытые 24/7 Сегодня`,
+        description: `Актуальные круглосуточные дежурные аптеки (Nöbetçi Eczane) в ${areaLabel}${countStr} на ${todayLabel}. Карта, адреса, телефоны и маршрут Google Maps.`,
+        h1: `${areaLabel} – Дежурные круглосуточные аптеки (Nöbetçi Eczane) · ${todayLabel}`,
+        faqQ1: `До скольки работают дежурные аптеки в ${areaLabel}?`,
+        faqA1: `Дежурные аптеки (Nöbetçi Eczane) в ${areaLabel} работают без перерыва всю ночь с 19:00 до 09:00 утра, а по воскресеньям и праздникам — круглосуточно 24/7.`,
+        faqQ2: `Можно ли туристам купить лекарства в аптеке в ${areaLabel}?`,
+        faqA2: `Да, безрецептурные препараты (обезболивающие, от простуды, аллергии и желудка) продаются свободно. Антибиотики в Турции отпускаются строго по рецепту врача.`,
+      };
+    case "ar":
+      return {
+        title: localDistrict
+          ? `صيدلية مناوبة ${localDistrict} – ${localCity} مفتوحة 24 ساعة`
+          : `صيدليات مناوبة ${localCity} – أقرب صيدلية مفتوحة اليوم`,
+        description: `قائمة الصيدليات المناوبة المفتوحة الآن على مدار 24 ساعة في ${areaLabel}${countStr} بتاريخ ${todayLabel}. خريطة مباشرة، أرقام الهاتف واتجاهات خرائط جوجل.`,
+        h1: `صيدليات مناوبة في ${areaLabel} (مفتوحة 24 ساعة) – ${todayLabel}`,
+        faqQ1: `ما هي ساعات عمل الصيدليات المناوبة في ${areaLabel}؟`,
+        faqA1: `تعمل الصيدليات المناوبة (Nöbetçi Eczane) في ${areaLabel} طوال الليل من الساعة 19:00 مساءً حتى 09:00 صباحاً، وتعمل 24 ساعة أيام الأحد والعطلات الرسمية.`,
+        faqQ2: `هل يمكن للسياح شراء الأدوية من الصيدليات في ${areaLabel}؟`,
+        faqA2: `نعم، تتوفر المسكنات وأدوية البرد والحساسية والمعدة بدون وصفة، بينما تُمنع المضادات الحيوية نهائياً بدون وصفة طبيب داخل تركيا.`,
+      };
+    case "tr":
+    default:
+      return {
+        title: localDistrict
+          ? `${localDistrict} Nöbetçi Eczane – ${localCity} Bugün Açık`
+          : `${localCity} Nöbetçi Eczane – Bugün Açık Eczaneler`,
+        description: `${todayLabel} ${areaLabel} nöbetçi eczaneleri${countStr}. Güncel adres tarifi, telefon numarası ve tek tıkla Google Haritalar yol tarifi.`,
+        h1: `${areaLabel} Nöbetçi Eczaneleri – ${todayLabel} Bugün Açık Eczaneler`,
+        faqQ1: `${areaLabel} nöbetçi eczaneleri saat kaça kadar açık?`,
+        faqA1: `${areaLabel} nöbetçi eczaneleri akşam mesai bitiminden (19:00) ertesi sabah saat 09:00'a kadar kesintisiz açıktır. Pazar ve resmi tatillerde 24 saat hizmet verir.`,
+        faqQ2: `${areaLabel} en yakın nöbetçi eczaneye nasıl gidilir?`,
+        faqA2: `Sayfadaki canlı harita ve eczane kartlarındaki 'Yol Tarifi' butonuna tıklayarak ${areaLabel} nöbetçi eczanelerine Google Haritalar üzerinden anında ulaşabilirsiniz.`,
+      };
+  }
+}
+
+export async function renderSeoHtml(params: {
+  rawHtml: string;
+  pathname: string;
+  queryLang?: string;
+  citiesData: CityRecord[];
+}): Promise<{ html: string; statusCode: number }> {
+  const { rawHtml, citiesData } = params;
+  const cleanPath = params.pathname.replace(/\/+$/, "") || "/";
+
+  // 1. Homepage (Turkish `/` OR dedicated clean multilingual homepages `/en`, `/de`, `/ru`, `/ar`)
+  const homeLangMatch: SeoLang | null =
+    cleanPath === "/"
+      ? params.queryLang && ["tr", "en", "ar", "ru", "de"].includes(params.queryLang)
+        ? (params.queryLang as SeoLang)
+        : "tr"
+      : cleanPath === "/en"
+      ? "en"
+      : cleanPath === "/de"
+      ? "de"
+      : cleanPath === "/ru"
+      ? "ru"
+      : cleanPath === "/ar"
+      ? "ar"
+      : null;
+
+  if (homeLangMatch) {
+    const lang = homeLangMatch;
+    const todayLabel = formatTodayForLang(lang);
+    const homeCopy: Record<SeoLang, { title: string; desc: string; h1: string }> = {
+      tr: {
+        title: "Nöbetçi Eczane Bul – 81 İl Güncel Liste | Nöbetçi Eczanem",
+        desc: "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konumunuza en yakın nöbetçi eczaneyi canlı haritada görün, adres tarifi alın ve tek tıkla arayın.",
+        h1: "En Yakın Nöbetçi Eczane Bul – Türkiye 81 İl ve 973 İlçe Canlı Liste",
+      },
+      en: {
+        title: "Pharmacy on Duty Turkey (Nöbetçi Eczane) – 24/7 Live Map",
+        desc: "Find the nearest 24/7 open pharmacy on duty (Nöbetçi Eczane) in Turkey across Istanbul, Antalya, Alanya, Bodrum, Izmir & all 81 provinces.",
+        h1: "24/7 Pharmacy on Duty in Turkey (Nöbetçi Eczane) – Live GPS Map",
+      },
+      de: {
+        title: "Notdienst-Apotheke Türkei (Nöbetçi Eczane) – 24h Karte",
+        desc: "Finden Sie die nächste geöffnete 24h Notdienst-Apotheke (Nöbetçi Eczane) in der Türkei: Antalya, Alanya, Side, Kemer, Istanbul, Bodrum & alle 81 Provinzen.",
+        h1: "24h Notdienst-Apotheken in der Türkei (Nöbetçi Eczane) – Live-Karte",
+      },
+      ru: {
+        title: "Дежурная аптека в Турции 24/7 (Nöbetçi Eczane) – Карта",
+        desc: "Найдите ближайшую круглосуточную дежурную аптеку (Nöbetçi Eczane) в Анталье, Аланье, Кемере, Стамбуле, Бодруме, Сиде и всех 81 провинциях Турции.",
+        h1: "Дежурные круглосуточные аптеки в Турции 24/7 (Nöbetçi Eczane)",
+      },
+      ar: {
+        title: "صيدلية مناوبة في تركيا 24 ساعة | أقرب صيدلية مفتوحة الآن",
+        desc: "ابحث عن أقرب صيدلية مناوبة مفتوحة الآن على مدار 24 ساعة في إسطنبول، أنطاليا، بورصة، طرابزون، صبنجة، يلوا وجميع ولايات تركيا الـ 81.",
+        h1: "أقرب صيدلية مناوبة مفتوحة الآن في تركيا (81 ولاية)",
+      },
+    };
+
+    const meta = homeCopy[lang];
+    const canonicalUrl = `${SITE_ORIGIN}${LANG_HOME_PATHS[lang]}`;
+    const hreflangs: HreflangCluster = {
+      tr: `${SITE_ORIGIN}/`,
+      en: `${SITE_ORIGIN}/en`,
+      de: `${SITE_ORIGIN}/de`,
+      ru: `${SITE_ORIGIN}/ru`,
+      ar: `${SITE_ORIGIN}/ar`,
+      xDefault: `${SITE_ORIGIN}/`,
+    };
+
+    const topDistrictsHtml = TOURIST_DISTRICTS.slice(0, 24)
+      .map((d) => {
+        const href = buildLocalizedAreaPath(lang, d.citySlug, d.districtSlug);
+        const cName = getLocalizedCityName(lang, d.citySlug, d.citySlug);
+        const dName = lang === "tr" ? d.districtTr : d.labels[lang];
+        return `<li><a href="${escapeHtml(href)}">${escapeHtml(cName)} – ${escapeHtml(dName)}</a></li>`;
+      })
+      .join("");
+
+    const bodyHtml = `<main>
+      <header>${buildCoreNavHtml(lang)}</header>
+      <h1>${escapeHtml(meta.h1)}</h1>
+      <p>${escapeHtml(meta.desc)}</p>
+      <p>${escapeHtml(todayLabel)} · <a href="${TOURIST_GUIDE_PATHS[lang]}">Turkey Pharmacy & Medicine Equivalents Guide</a></p>
+      <section><ul>${topDistrictsHtml}</ul></section>
+      ${buildCityLinksHtml(citiesData, lang)}
+    </main>`;
+
+    return {
+      statusCode: 200,
+      html: replaceMetaTags(rawHtml, {
+        title: meta.title,
+        description: meta.desc,
+        canonicalUrl,
+        lang,
+        hreflangs,
+        bodyHtml,
+      }),
+    };
+  }
+
+  // 2. Multilingual Tourist Pharmacy & Medicine Equivalents Guide (TR / EN / DE / RU / AR)
+  const guideLang = isTouristGuidePath(cleanPath);
+  if (guideLang) {
+    const guideMeta: Record<SeoLang, { title: string; desc: string; h1: string; lead: string }> = {
+      tr: {
+        title: "Türkiye Turist Eczane ve Yabancı İlaç Muadilleri Rehberi",
+        desc: "Yabancı turistler için Türkiye'deki eczanelerde Advil, Tylenol, Panadol, Voltaren, Bepanthen ve Augmentin muadilleri, reçete kuralları ve 7/24 nöbetçi eczane rehberi.",
+        h1: "Türkiye Eczane ve Uluslararası İlaç Muadilleri Rehberi (TR / EN / DE / RU / AR)",
+        lead: "Türkiye'de sık aranan uluslararası ilaçların karşılıkları, reçetesiz alınabilecek ürünler ve antibiyotik reçete kuralları.",
+      },
+      en: {
+        title: "Turkey Pharmacy Guide & Medicine Equivalents (Advil, Panadol)",
+        desc: "Complete tourist guide to pharmacies in Turkey (Eczane): Turkish equivalents for Advil, Tylenol, Panadol, Voltaren, Imodium, Zyrtec, prescription rules & 24/7 Nöbetçi Eczane.",
+        h1: "Turkey Pharmacy & Medicine Equivalents Guide for Tourists (2026)",
+        lead: "Find Turkish pharmacy brand equivalents for common US/UK/EU medicines, learn strict Turkish antibiotic prescription laws, and locate 24/7 Nöbetçi Eczane.",
+      },
+      de: {
+        title: "Apotheke in der Türkei: Medikamenten-Äquivalente & Ratgeber",
+        desc: "Urlaubs-Ratgeber für Apotheken (Eczane) in der Türkei: Türkische Alternativen für Ibuprofen, Paracetamol, Voltaren, Bepanthen, Imodium, Rezeptpflicht & 24h Notdienst.",
+        h1: "Türkei Apotheken- & Medikamenten-Ratgeber für Urlauber (2026)",
+        lead: "Die wichtigsten türkischen Medikamenten-Äquivalente zu deutschen Marken, Rezeptpflicht für Antibiotika und 24h Notdienst-Apotheken.",
+      },
+      ru: {
+        title: "Аптеки в Турции: аналоги лекарств (Нурофен, ТераФлю, Смекта)",
+        desc: "Полный гид по аптекам Турции (Eczane): турецкие аналоги российских и европейских лекарств (Ибупрофен, Парацетамол, Энтерол, Вольтарен), рецепты и дежурные аптеки 24/7.",
+        h1: "Аптеки в Турции и аналоги популярных лекарств для туристов (2026)",
+        lead: "Список проверенных турецких аналогов привычных препаратов, правила покупки антибиотиков по рецепту и поиск дежурных аптек Nöbetçi Eczane.",
+      },
+      ar: {
+        title: "دليل الصيدليات في تركيا وبدائل الأدوية (بنادول، بروفين، أوجمنتين)",
+        desc: "الدليل الشامل للسياح في تركيا: بدائل الأدوية العربية والعالمية في صيدليات تركيا، قوانين المضادات الحيوية والوصفات الطبية، وكيفية إيجاد أقرب صيدلية مناوبة 24 ساعة.",
+        h1: "دليل الصيدليات وبدائل الأدوية في تركيا للسياح والمقيمين (2026)",
+        lead: "تعرف على أسماء بدائل الأدوية الشهيرة في الصيدليات التركية وقواعد صرف المضادات الحيوية والوصول لأقرب صيدلية مناوبة.",
+      },
+    };
+    const m = guideMeta[guideLang];
+    const canonicalUrl = `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[guideLang]}`;
+    const hreflangs: HreflangCluster = {
+      tr: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.tr}`,
+      en: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.en}`,
+      de: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.de}`,
+      ru: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.ru}`,
+      ar: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.ar}`,
+      xDefault: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.en}`,
+    };
+
+    const tableRows = TURKEY_MEDICINE_EQUIVALENTS.map(
+      (item) => `<tr>
+        <td><strong>${escapeHtml(item.activeIngredient)}</strong></td>
+        <td>${escapeHtml(item.internationalNames)}</td>
+        <td>${escapeHtml(item.turkishEquivalents.join(", "))}</td>
+        <td>${escapeHtml(item.notes[guideLang])}</td>
+      </tr>`
+    ).join("");
+
+    const graph: unknown[] = [
+      {
+        "@type": "MedicalWebPage",
+        url: canonicalUrl,
+        name: m.title,
+        description: m.desc,
+        inLanguage: LANG_BCP47[guideLang],
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Nöbetçi Eczanem", item: `${SITE_ORIGIN}${LANG_HOME_PATHS[guideLang]}` },
+          { "@type": "ListItem", position: 2, name: m.h1, item: canonicalUrl },
+        ],
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name:
+              guideLang === "de"
+                ? "Kann man in der Türkei Antibiotika ohne Rezept kaufen?"
+                : guideLang === "ru"
+                ? "Можно ли купить антибиотики в Турции без рецепта?"
+                : guideLang === "ar"
+                ? "هل يمكن شراء المضادات الحيوية بدون وصفة طبية في تركيا؟"
+                : "Can I buy antibiotics without a prescription in Turkey?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: TURKEY_MEDICINE_EQUIVALENTS.find((x) => x.id === "antibiotics-rule")!.notes[guideLang],
+            },
+          },
+        ],
+      },
+    ];
+
+    const bodyHtml = `<main>
+      <header>${buildCoreNavHtml(guideLang)}</header>
+      <h1>${escapeHtml(m.h1)}</h1>
+      <p>${escapeHtml(m.lead)}</p>
+      <table>
+        <thead><tr><th>Active Ingredient</th><th>International Brands</th><th>Turkish Pharmacy Equivalents</th><th>Notes</th></tr></thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+      ${buildCityLinksHtml(citiesData, guideLang)}
+    </main>`;
+
+    return {
+      statusCode: 200,
+      html: replaceMetaTags(rawHtml, {
+        title: m.title,
+        description: m.desc,
+        canonicalUrl,
+        lang: guideLang,
+        hreflangs,
+        jsonLdGraph: graph,
+        bodyHtml,
+      }),
+    };
+  }
+
+  // 3. Localized City or District SEO Landing Page (TR + EN + DE + RU + AR)
+  const area = parseLocalizedAreaPath(cleanPath, citiesData);
+  if (area) {
+    const lang = area.lang;
+    const citySlug = area.city.slug;
+    const distSlug = area.district?.slug;
+    const todayLabel = formatTodayForLang(lang);
+
+    const localCity = getLocalizedCityName(lang, citySlug, area.city.name);
+    const localDistrict = area.district
+      ? getLocalizedDistrictName(lang, citySlug, area.district.slug, area.district.name)
+      : null;
+    const areaLabel = localDistrict ? `${localDistrict}, ${localCity}` : localCity;
+
+    const pharmacies = await fetchSsrPharmaciesWithTimeout(
+      area.city.name,
+      citySlug,
+      area.district?.name,
+      2500
+    );
+
+    const copy = buildLocalizedAreaSeoCopy(lang, localCity, localDistrict, todayLabel, pharmacies.length);
+    const canonicalUrl = `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, citySlug, distSlug)}`;
+
+    // Build exact 5-way cross-language hreflang cluster for this exact city/district!
+    const hreflangs: HreflangCluster = {
+      tr: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
+      en: `${SITE_ORIGIN}${buildLocalizedAreaPath("en", citySlug, distSlug)}`,
+      de: `${SITE_ORIGIN}${buildLocalizedAreaPath("de", citySlug, distSlug)}`,
+      ru: `${SITE_ORIGIN}${buildLocalizedAreaPath("ru", citySlug, distSlug)}`,
+      ar: `${SITE_ORIGIN}${buildLocalizedAreaPath("ar", citySlug, distSlug)}`,
+      xDefault: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
+    };
+
+    const breadcrumbItems: any[] = [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Nöbetçi Eczanem",
+        item: `${SITE_ORIGIN}${LANG_HOME_PATHS[lang]}`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: localCity,
+        item: `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, citySlug)}`,
+      },
+    ];
+    if (localDistrict) {
+      breadcrumbItems.push({
+        "@type": "ListItem",
+        position: 3,
+        name: localDistrict,
+        item: canonicalUrl,
+      });
+    }
+
+    const graph: unknown[] = [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: breadcrumbItems,
+      },
+      {
+        "@type": "WebPage",
+        url: canonicalUrl,
+        name: copy.title,
+        description: copy.description,
+        inLanguage: LANG_BCP47[lang],
+        isPartOf: { "@id": `${SITE_ORIGIN}/#website` },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: copy.faqQ1,
+            acceptedAnswer: { "@type": "Answer", text: copy.faqA1 },
+          },
+          {
+            "@type": "Question",
+            name: copy.faqQ2,
+            acceptedAnswer: { "@type": "Answer", text: copy.faqA2 },
+          },
+        ],
+      },
+    ];
+
+    if (pharmacies.length > 0) {
+      graph.push({
+        "@type": "ItemList",
+        name: copy.h1,
+        numberOfItems: pharmacies.length,
+        itemListElement: pharmacies.slice(0, 30).map((p, idx) => ({
+          "@type": "ListItem",
+          position: idx + 1,
+          item: {
+            "@type": "Pharmacy",
+            name: p.name,
+            telephone: p.phone || undefined,
+            address: {
+              "@type": "PostalAddress",
+              streetAddress: p.address,
+              addressLocality: p.district || area.city.name,
+              addressRegion: area.city.name,
+              addressCountry: "TR",
+            },
+            ...(p.lat && p.lng
+              ? {
+                  geo: {
+                    "@type": "GeoCoordinates",
+                    latitude: p.lat,
+                    longitude: p.lng,
+                  },
+                }
+              : {}),
+          },
+        })),
+      });
+    }
+
+    const bodyHtml = `<main>
+      <header>${buildCoreNavHtml(lang)}</header>
+      <h1>${escapeHtml(copy.h1)}</h1>
+      <p>${escapeHtml(copy.description)}</p>
+      ${buildPharmacyListHtml(pharmacies, areaLabel, todayLabel, lang)}
+      ${buildDistrictLinksHtml(area.city, lang)}
+      ${buildCityLinksHtml(citiesData, lang)}
+    </main>`;
+
+    return {
+      statusCode: 200,
+      html: replaceMetaTags(rawHtml, {
+        title: copy.title,
+        description: copy.description,
+        canonicalUrl,
+        lang,
+        hreflangs,
+        jsonLdGraph: graph,
+        bodyHtml,
+      }),
+    };
+  }
+
+  // 4. Static known Turkish subpages
+  const staticPage = STATIC_ROUTES[cleanPath];
+  if (staticPage) {
+    const canonicalUrl = `${SITE_ORIGIN}${cleanPath}`;
+    const graph: unknown[] = [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Nöbetçi Eczanem", item: `${SITE_ORIGIN}/` },
+          { "@type": "ListItem", position: 2, name: staticPage.breadcrumbName, item: canonicalUrl },
+        ],
+      },
+      {
+        "@type": "WebPage",
+        url: canonicalUrl,
+        name: staticPage.title,
+        description: staticPage.description,
+        inLanguage: "tr-TR",
+      },
+    ];
+
+    const bodyHtml = `<main>
+      <header>${buildCoreNavHtml("tr")}</header>
+      <h1>${escapeHtml(staticPage.h1)}</h1>
+      <p>${escapeHtml(staticPage.lead)}</p>
+      ${buildCityLinksHtml(citiesData, "tr")}
+    </main>`;
+
+    return {
+      statusCode: 200,
+      html: replaceMetaTags(rawHtml, {
+        title: staticPage.title,
+        description: staticPage.description,
+        canonicalUrl,
+        lang: "tr",
+        robots: staticPage.noindex ? "noindex, nofollow" : undefined,
+        jsonLdGraph: graph,
+        bodyHtml,
+      }),
+    };
+  }
+
+  // 5. Genuine HTTP 404 Not Found
+  const notFoundHtml = `<main>
+    <header>${buildCoreNavHtml("tr")}</header>
+    <h1>Sayfa Bulunamadı (404)</h1>
+    <p>Aradığınız nöbetçi eczane sayfası bulunamadı. Ana sayfaya dönerek 81 il ve 973 ilçeden seçim yapabilirsiniz.</p>
+    <p><a href="/">Ana Sayfaya Dön</a></p>
+    ${buildCityLinksHtml(citiesData, "tr")}
+  </main>`;
+
+  return {
+    statusCode: 404,
+    html: replaceMetaTags(rawHtml, {
+      title: "Sayfa Bulunamadı (404) | Nöbetçi Eczanem",
+      description:
+        "Aradığınız sayfa bulunamadı. Türkiye 81 il canlı nöbetçi eczane listesi için ana sayfaya dönün.",
+      canonicalUrl: `${SITE_ORIGIN}/`,
+      lang: "tr",
+      robots: "noindex, nofollow",
+      bodyHtml: notFoundHtml,
+    }),
+  };
+}
+
+export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
+  const today = new Date().toISOString().split("T")[0];
+  const entries: Array<{ loc: string; changefreq: string; priority: string }> = [
+    // Multilingual homepages
+    { loc: `${SITE_ORIGIN}/`, changefreq: "hourly", priority: "1.0" },
+    { loc: `${SITE_ORIGIN}/en`, changefreq: "hourly", priority: "0.95" },
+    { loc: `${SITE_ORIGIN}/de`, changefreq: "hourly", priority: "0.95" },
+    { loc: `${SITE_ORIGIN}/ru`, changefreq: "hourly", priority: "0.95" },
+    { loc: `${SITE_ORIGIN}/ar`, changefreq: "hourly", priority: "0.95" },
+    // Multilingual Tourist Pharmacy & Medicine Equivalents Guides
+    ...ALL_SEO_LANGS.map((l) => ({
+      loc: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[l]}`,
+      changefreq: "weekly",
+      priority: "0.9",
+    })),
+    // Core Turkish health portal pages
+    { loc: `${SITE_ORIGIN}/en-yakin-hastane`, changefreq: "daily", priority: "0.9" },
+    { loc: `${SITE_ORIGIN}/tum-eczaneler`, changefreq: "daily", priority: "0.9" },
+    { loc: `${SITE_ORIGIN}/blog`, changefreq: "daily", priority: "0.85" },
+    { loc: `${SITE_ORIGIN}/saglik-araclari`, changefreq: "weekly", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/sgk-katki-payi-hesaplayici`, changefreq: "weekly", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/hava-kalitesi-polen`, changefreq: "daily", priority: "0.75" },
+    { loc: `${SITE_ORIGIN}/titck-ilac-geri-cekme`, changefreq: "daily", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/ilac-etkilesim`, changefreq: "weekly", priority: "0.75" },
+    { loc: `${SITE_ORIGIN}/kan-bagisi`, changefreq: "weekly", priority: "0.75" },
+    { loc: `${SITE_ORIGIN}/ilk-yardim`, changefreq: "monthly", priority: "0.75" },
+    { loc: `${SITE_ORIGIN}/turkiyede-saglik`, changefreq: "weekly", priority: "0.7" },
+    { loc: `${SITE_ORIGIN}/deprem`, changefreq: "hourly", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/veri-kaynaklari`, changefreq: "monthly", priority: "0.6" },
+    { loc: `${SITE_ORIGIN}/reklam-ver`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE_ORIGIN}/iletisim`, changefreq: "monthly", priority: "0.5" },
+  ];
+
+  // All 81 Turkish provinces + all 973 Turkish districts
+  for (const c of citiesData) {
+    const citySlug = toTurkishSlug(c.slug || c.name);
+    entries.push({
+      loc: `${SITE_ORIGIN}/${citySlug}-nobetci-eczane`,
+      changefreq: "hourly",
+      priority: "0.95",
+    });
+
+    const districts = TURKEY_DISTRICTS[citySlug] || [];
+    for (const d of districts) {
+      const distSlug = toTurkishSlug(d);
+      entries.push({
+        loc: `${SITE_ORIGIN}/${citySlug}/${distSlug}-nobetci-eczane`,
+        changefreq: "hourly",
+        priority: "0.85",
+      });
+    }
+  }
+
+  // Top 28 Tourist & Expat Provinces in EN, DE, RU, AR (112 URLs)
+  for (const citySlug of Object.keys(TOURIST_CITY_NAMES)) {
+    for (const lang of FOREIGN_SEO_LANGS) {
+      entries.push({
+        loc: `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, citySlug)}`,
+        changefreq: "hourly",
+        priority: "0.92",
+      });
+    }
+  }
+
+  // Top 62 Tourist & Expat Districts in EN, DE, RU, AR (248 URLs)
+  for (const d of TOURIST_DISTRICTS) {
+    for (const lang of FOREIGN_SEO_LANGS) {
+      entries.push({
+        loc: `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, d.citySlug, d.districtSlug)}`,
+        changefreq: "hourly",
+        priority: "0.88",
+      });
+    }
+  }
+
+  const urlsXml = entries
+    .map(
+      (e) => `  <url>
+    <loc>${e.loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${e.changefreq}</changefreq>
+    <priority>${e.priority}</priority>
+  </url>`
+    )
+    .join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urlsXml}
+</urlset>`;
+}
+
+export async function submitIndexNowUrls(
+  urls: string[]
+): Promise<{ ok: boolean; status: number; submitted: number }> {
+  const payload = {
+    host: "nobetcieczane.life",
+    key: INDEXNOW_KEY,
+    keyLocation: `${SITE_ORIGIN}/${INDEXNOW_KEY}.txt`,
+    urlList: urls.slice(0, 10000),
+  };
+
+  const res = await fetch("https://api.indexnow.org/indexnow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+    body: JSON.stringify(payload),
+  });
+
+  return {
+    ok: res.ok || res.status === 202,
+    status: res.status,
+    submitted: payload.urlList.length,
+  };
+}

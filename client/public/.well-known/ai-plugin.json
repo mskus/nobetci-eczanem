@@ -9,10 +9,10 @@
   },
   "api": {
     "type": "openapi",
-    "url": "https://nobetci-eczanem.com/openapi.json",
+    "url": "https://nobetcieczane.life/openapi.json",
     "is_user_authenticated": false
   },
-  "logo_url": "https://nobetci-eczanem.com/og-nobetci-eczanem.svg",
-  "contact_email": "iletisim@nobetci-eczanem.com",
-  "legal_info_url": "https://nobetci-eczanem.com/veri-kaynaklari"
+  "logo_url": "https://nobetcieczane.life/og-nobetci-eczanem.jpg",
+  "contact_email": "iletisim@nobetcieczane.life",
+  "legal_info_url": "https://nobetcieczane.life/veri-kaynaklari"
 }

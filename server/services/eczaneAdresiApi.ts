@@ -1,10 +1,24 @@
 import { getCache, setCache } from "./cacheService.js";
+import { toTurkishSlug } from "../../shared/turkeyDistricts.js";
 
 const BASE_URL = "https://eczaneadresi.com/api/public/v1";
 const HEADERS = {
   Accept: "application/json",
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 };
+
+function getFreshCacheExpiry(minutes = 30): string {
+  const now = new Date();
+  const shortExp = new Date(now.getTime() + minutes * 60 * 1000);
+  // Also expire at next 08:35 TR (05:35 UTC) duty transition
+  const nextDuty = new Date(now);
+  nextDuty.setUTCHours(5, 35, 0, 0);
+  if (now >= nextDuty) {
+    nextDuty.setUTCDate(nextDuty.getUTCDate() + 1);
+  }
+  return (shortExp < nextDuty ? shortExp : nextDuty).toISOString();
+}
 
 export interface EczaneAdresiPharmacy {
   id: number | string;
@@ -12,6 +26,7 @@ export interface EczaneAdresiPharmacy {
   slug: string;
   url?: string;
   phone: string;
+  phoneE164?: string;
   address: string;
   city: string;
   district?: string;
@@ -19,6 +34,10 @@ export interface EczaneAdresiPharmacy {
   lng?: number | null;
   distance_m?: number;
   mapsUrl?: string;
+  dutyStart?: string;
+  dutyEnd?: string;
+  dutyStatus?: string;
+  isOnDutyNow?: boolean;
   duty?: {
     date: string;
     isVerified: boolean;
@@ -27,45 +46,64 @@ export interface EczaneAdresiPharmacy {
 
 /**
  * 1. GET /duty-pharmacies
- * Belirli ilde (ve opsiyonel ilcede) bugunun nobetci eczaneleri.
+ * Official e-Devlet / TİTCK duty pharmacies for any of Turkey's 81 cities.
+ * Fetches full city (limit=200) and caches for 30 minutes so district filtering is instant and never truncated.
  */
 export async function getEczaneAdresiDutyPharmacies(params: {
   city: string;
   district?: string;
   limit?: number;
 }) {
-  const citySlug = params.city.toLowerCase().trim();
-  const districtSlug = params.district ? params.district.toLowerCase().trim() : undefined;
-  const limit = params.limit || 50;
+  const citySlug = toTurkishSlug(params.city);
+  const districtSlug =
+    params.district && params.district !== "Tümü" && toTurkishSlug(params.district) !== "tumu"
+      ? toTurkishSlug(params.district)
+      : undefined;
+  const limit = Math.max(params.limit || 200, 200);
 
-  const cacheKey = `ea:duty:${citySlug}:${districtSlug || "all"}:${limit}`;
-  const cached = getCache<any>(cacheKey);
-  if (cached) {
-    return { ...cached, wasCacheHit: true };
-  }
+  const cacheKey = `ea:duty-city:${citySlug}`;
+  let data = getCache<any>(cacheKey);
+  let wasCacheHit = true;
 
-  let url = `${BASE_URL}/duty-pharmacies?city=${encodeURIComponent(citySlug)}&limit=${limit}`;
-  if (districtSlug && districtSlug !== "tumu" && districtSlug !== "all") {
-    url += `&district=${encodeURIComponent(districtSlug)}`;
-  }
+  if (!data) {
+    wasCacheHit = false;
+    const url = `${BASE_URL}/duty-pharmacies?city=${encodeURIComponent(citySlug)}&limit=${limit}`;
 
-  try {
-    const res = await fetch(url, { headers: HEADERS });
+    const res = await fetch(url, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) {
       throw new Error(`HTTP_${res.status}: ${res.statusText}`);
     }
-    const data = await res.json();
-    setCache(cacheKey, data);
-    return { ...data, wasCacheHit: false };
-  } catch (err: any) {
-    console.error("EczaneAdresi duty-pharmacies error:", err);
-    throw err;
+    data = await res.json();
+    if (Array.isArray(data?.pharmacies) && data.pharmacies.length > 0) {
+      setCache(cacheKey, data, getFreshCacheExpiry(30));
+    }
   }
+
+  const allPharmacies: EczaneAdresiPharmacy[] = Array.isArray(data?.pharmacies)
+    ? data.pharmacies
+    : [];
+
+  const filtered = districtSlug
+    ? allPharmacies.filter((p) => {
+        const pDist = toTurkishSlug(p.district || "");
+        return pDist === districtSlug || pDist.includes(districtSlug) || districtSlug.includes(pDist);
+      })
+    : allPharmacies;
+
+  return {
+    ...data,
+    pharmacies: filtered,
+    count: filtered.length,
+    wasCacheHit,
+  };
 }
 
 /**
  * 2. GET /nearest-pharmacies
- * GPS koordinatina en yakin nobetci eczaneler.
+ * GPS koordinatına en yakın nöbetçi eczaneler.
  */
 export async function getEczaneAdresiNearestPharmacies(params: {
   lat: number;
@@ -74,7 +112,7 @@ export async function getEczaneAdresiNearestPharmacies(params: {
 }) {
   const latRounded = Number(params.lat).toFixed(3);
   const lngRounded = Number(params.lng).toFixed(3);
-  const limit = params.limit || 10;
+  const limit = params.limit || 15;
 
   const cacheKey = `ea:nearest:${latRounded}_${lngRounded}_${limit}`;
   const cached = getCache<any>(cacheKey);
@@ -84,23 +122,22 @@ export async function getEczaneAdresiNearestPharmacies(params: {
 
   const url = `${BASE_URL}/nearest-pharmacies?lat=${encodeURIComponent(params.lat)}&lng=${encodeURIComponent(params.lng)}&limit=${limit}`;
 
-  try {
-    const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) {
-      throw new Error(`HTTP_${res.status}: ${res.statusText}`);
-    }
-    const data = await res.json();
-    setCache(cacheKey, data);
-    return { ...data, wasCacheHit: false };
-  } catch (err: any) {
-    console.error("EczaneAdresi nearest-pharmacies error:", err);
-    throw err;
+  const res = await fetch(url, {
+    headers: HEADERS,
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP_${res.status}: ${res.statusText}`);
   }
+  const data = await res.json();
+  if (Array.isArray(data?.pharmacies) && data.pharmacies.length > 0) {
+    setCache(cacheKey, data, getFreshCacheExpiry(30));
+  }
+  return { ...data, wasCacheHit: false };
 }
 
 /**
  * 3. GET /iller
- * Tum il ve ilce slug+isim listesi.
  */
 export async function getEczaneAdresiIller() {
   const cacheKey = "ea:iller";
@@ -110,24 +147,17 @@ export async function getEczaneAdresiIller() {
   }
 
   const url = `${BASE_URL}/iller`;
-
-  try {
-    const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) {
-      throw new Error(`HTTP_${res.status}: ${res.statusText}`);
-    }
-    const data = await res.json();
-    setCache(cacheKey, data);
-    return { ...data, wasCacheHit: false };
-  } catch (err: any) {
-    console.error("EczaneAdresi iller error:", err);
-    throw err;
+  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) {
+    throw new Error(`HTTP_${res.status}: ${res.statusText}`);
   }
+  const data = await res.json();
+  setCache(cacheKey, data);
+  return { ...data, wasCacheHit: false };
 }
 
 /**
  * 4. GET /eczane/{slug}
- * Tek bir eczanenin detay sayfasi (adres, telefon, koordinat, nobet).
  */
 export async function getEczaneAdresiDetail(slug: string) {
   const cacheKey = `ea:eczane:${slug}`;
@@ -137,17 +167,11 @@ export async function getEczaneAdresiDetail(slug: string) {
   }
 
   const url = `${BASE_URL}/eczane/${encodeURIComponent(slug)}`;
-
-  try {
-    const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) {
-      throw new Error(`HTTP_${res.status}: ${res.statusText}`);
-    }
-    const data = await res.json();
-    setCache(cacheKey, data);
-    return { ...data, wasCacheHit: false };
-  } catch (err: any) {
-    console.error("EczaneAdresi detail error:", err);
-    throw err;
+  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) {
+    throw new Error(`HTTP_${res.status}: ${res.statusText}`);
   }
+  const data = await res.json();
+  setCache(cacheKey, data, getFreshCacheExpiry(30));
+  return { ...data, wasCacheHit: false };
 }

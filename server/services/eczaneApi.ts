@@ -172,9 +172,42 @@ export async function getOnDutyPharmacies(params: {
   // Normalize into standard DayDutyGroup structure
   const allDays = normalizeDays(cachedCityData);
 
+  // Guard against EczaneAPI stale-day bug (where "Dün" and "Bugün" return the exact same list)
+  const dunGroup = allDays.find((d) => d.day === "Dün");
+  const bugunGroup = allDays.find((d) => d.day === "Bugün");
+  if (
+    dunGroup &&
+    bugunGroup &&
+    dunGroup.pharmacies.length >= 5 &&
+    bugunGroup.pharmacies.length >= 5
+  ) {
+    const dunNames = new Set(
+      dunGroup.pharmacies.map((p) => toTurkishSlug(p.name || ""))
+    );
+    const identicalCount = bugunGroup.pharmacies.filter((p) =>
+      dunNames.has(toTurkishSlug(p.name || ""))
+    ).length;
+    if (identicalCount / bugunGroup.pharmacies.length >= 0.85) {
+      throw {
+        status: 502,
+        code: "STALE_DUPLICATE_DUTY_LIST",
+        message: "EczaneAPI dünün listesini bugün olarak tekrarlıyor; güncel kaynak bekleniyor.",
+      };
+    }
+  }
+
   // Filter pharmacies by district if specified
   const filteredDays: DayDutyGroup[] = allDays.map((dayGroup) => {
-    let list = dayGroup.pharmacies;
+    let list = dayGroup.pharmacies.map((p) => {
+      const lat = p.location?.latitude ? Number(p.location.latitude) : null;
+      const lng = p.location?.longitude ? Number(p.location.longitude) : null;
+      const hasExactLocation =
+        lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0;
+      return {
+        ...p,
+        hasExactLocation,
+      };
+    });
     if (districtSlug) {
       list = list.filter((p) => {
         const dSlug = p.district?.slug ? toTurkishSlug(p.district.slug) : "";

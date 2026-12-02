@@ -177,13 +177,17 @@ function HospitalLeafletMap({
         }).addTo(map);
 
         const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${fac.location.latitude},${fac.location.longitude}`;
+        const cleanPopupPhone = fac.phone ? fac.phone.replace(/[^0-9+]/g, "") : "";
+        const popupCallBtn = cleanPopupPhone
+          ? `<a href="tel:${cleanPopupPhone}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>`
+          : `<a href="tel:182" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">182 MHRS</a>`;
         const popupContent = `
           <div style="font-family:sans-serif;padding:4px;min-width:185px;">
             <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${color};">#${idx + 1} · ${fac.typeName}</span>
             <strong style="display:block;font-size:13px;margin:2px 0;color:#111827;">${fac.name}</strong>
             <p style="font-size:11px;color:#4b5563;margin:0 0 6px 0;">${fac.address}</p>
             <div style="display:flex;gap:4px;">
-              <a href="tel:${fac.phone.replace(/[^0-9+]/g, "")}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>
+              ${popupCallBtn}
               <a href="${mapsUrl}" target="_blank" rel="noreferrer" style="flex:1;text-align:center;background:#dc2626;color:#ffffff;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Yol Tarifi</a>
             </div>
           </div>
@@ -282,6 +286,7 @@ export default function NearestHospitals() {
   );
   const [selectedFacilityIdx, setSelectedFacilityIdx] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [osmLoading, setOsmLoading] = useState(true);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [osmFacilities, setOsmFacilities] = useState<HealthFacility[]>([]);
 
@@ -323,22 +328,31 @@ export default function NearestHospitals() {
     };
   }, []);
 
-  // Also fetch live OpenStreetMap hospitals near the effective reference location
+  // Fetch live OpenStreetMap hospitals & ASMs near the effective reference location
   useEffect(() => {
     const controller = new AbortController();
+    setOsmLoading(true);
     getNearbyHospitals(
       effectiveReferenceLocation.latitude,
       effectiveReferenceLocation.longitude,
-      controller.signal
+      controller.signal,
+      selectedCity,
+      selectedDistrict
     )
       .then((liveList) => {
-        setOsmFacilities(liveList);
+        if (!controller.signal.aborted) {
+          setOsmFacilities(liveList);
+          setOsmLoading(false);
+        }
       })
       .catch(() => {
-        setOsmFacilities([]);
+        if (!controller.signal.aborted) {
+          setOsmFacilities([]);
+          setOsmLoading(false);
+        }
       });
     return () => controller.abort();
-  }, [effectiveReferenceLocation.latitude, effectiveReferenceLocation.longitude]);
+  }, [effectiveReferenceLocation.latitude, effectiveReferenceLocation.longitude, selectedCity, selectedDistrict]);
 
   const handleCityChange = (newCity: string) => {
     setSelectedCity(newCity);
@@ -389,31 +403,25 @@ export default function NearestHospitals() {
 
     osmFacilities.forEach((osmFac) => {
       if (selectedType !== "all" && osmFac.type !== selectedType) return;
-      if (
-        selectedDistrict !== "Tümü" &&
-        osmFac.district &&
-        osmFac.district.toLocaleLowerCase("tr-TR") !== selectedDistrict.toLocaleLowerCase("tr-TR")
-      ) {
-        return;
-      }
+      const dist = calculateDistanceKm(
+        effectiveReferenceLocation.latitude,
+        effectiveReferenceLocation.longitude,
+        osmFac.location.latitude,
+        osmFac.location.longitude
+      );
+      const maxRadiusKm = selectedDistrict !== "Tümü" ? 18 : 30;
+      if (dist > maxRadiusKm) return;
+
       const normName = osmFac.name.toLocaleLowerCase("tr-TR");
       if (!seenNames.has(normName)) {
         seenNames.add(normName);
-        const dist = calculateDistanceKm(
-          effectiveReferenceLocation.latitude,
-          effectiveReferenceLocation.longitude,
-          osmFac.location.latitude,
-          osmFac.location.longitude
-        );
-        if (dist <= 35) {
-          merged.push({
-            ...osmFac,
-            city: osmFac.city || selectedCity,
-            district:
-              osmFac.district || (selectedDistrict !== "Tümü" ? selectedDistrict : "Merkez"),
-            distance: Number(dist.toFixed(2)),
-          });
-        }
+        merged.push({
+          ...osmFac,
+          city: osmFac.city || selectedCity,
+          district:
+            osmFac.district || (selectedDistrict !== "Tümü" ? selectedDistrict : selectedCity),
+          distance: Number(dist.toFixed(2)),
+        });
       }
     });
 
@@ -435,7 +443,8 @@ export default function NearestHospitals() {
 
   const shareFacility = (fac: HealthFacility) => {
     const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${fac.location.latitude},${fac.location.longitude}`;
-    const shareText = `${fac.name} (${fac.typeName})\nAdres: ${fac.address}\nTel: ${fac.phone}\nKonum: ${mapsUrl}`;
+    const phoneLine = fac.phone ? `\nTel: ${fac.phone}` : "";
+    const shareText = `${fac.name} (${fac.typeName})\nAdres: ${fac.address}${phoneLine}\nKonum: ${mapsUrl}`;
     if (navigator.share) {
       navigator.share({ title: fac.name, text: shareText, url: mapsUrl }).catch(() => {});
     } else {
@@ -695,12 +704,26 @@ export default function NearestHospitals() {
           {/* Sağlık Kuruluşları Kart Listesi */}
           {filteredFacilities.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center shadow-xs">
-              <Building2 size={40} className="text-slate-300 mx-auto mb-3" />
-              <h3 className="text-lg font-black text-slate-900 mb-1">Kayıt Bulunamadı</h3>
-              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-                Arama kriterlerinize uygun sağlık kuruluşu bulunamadı. İlçe seçimini 'Tümü' yaparak
-                veya arama kutusunu temizleyerek tekrar deneyebilirsiniz.
-              </p>
+              {osmLoading ? (
+                <>
+                  <Loader2 size={36} className="text-red-600 animate-spin mx-auto mb-3" />
+                  <h3 className="text-lg font-black text-slate-900 mb-1">
+                    Canlı Sağlık Kuruluşları Yükleniyor...
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+                    {selectedCity} {selectedDistrict !== "Tümü" ? `${selectedDistrict} ` : ""}bölgesindeki gerçek hastane ve ASM kayıtları OpenStreetMap üzerinden sorgulanıyor.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <Building2 size={40} className="text-slate-300 mx-auto mb-3" />
+                  <h3 className="text-lg font-black text-slate-900 mb-1">Kayıt Bulunamadı</h3>
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+                    Arama kriterlerinize uygun doğrulanmış sağlık kuruluşu bulunamadı. İlçe seçimini
+                    'Tümü' yaparak veya kategori filtresini değiştirerek tekrar deneyebilirsiniz.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -796,14 +819,25 @@ export default function NearestHospitals() {
                       className="mt-auto pt-2 flex items-center gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <a
-                        className="flex-1 min-h-11 button button-secondary flex items-center justify-center gap-1.5 font-extrabold text-xs py-2.5 px-2 rounded-xl whitespace-nowrap overflow-hidden min-w-0"
-                        href={`tel:${cleanPhone}`}
-                        title={`Ara: ${fac.phone}`}
-                      >
-                        <Phone size={14} className="shrink-0 text-red-600" />
-                        <span className="truncate">{fac.phone}</span>
-                      </a>
+                      {cleanPhone ? (
+                        <a
+                          className="flex-1 min-h-11 button button-secondary flex items-center justify-center gap-1.5 font-extrabold text-xs py-2.5 px-2 rounded-xl whitespace-nowrap overflow-hidden min-w-0"
+                          href={`tel:${cleanPhone}`}
+                          title={`Ara: ${fac.phone}`}
+                        >
+                          <Phone size={14} className="shrink-0 text-red-600" />
+                          <span className="truncate">{fac.phone}</span>
+                        </a>
+                      ) : (
+                        <a
+                          className="flex-1 min-h-11 button button-secondary flex items-center justify-center gap-1.5 font-extrabold text-xs py-2.5 px-2 rounded-xl whitespace-nowrap overflow-hidden min-w-0"
+                          href="tel:182"
+                          title="MHRS 182 Randevu Hattı"
+                        >
+                          <Phone size={14} className="shrink-0 text-red-600" />
+                          <span className="truncate">182 MHRS</span>
+                        </a>
+                      )}
                       <a
                         className="flex-1 min-h-11 button button-primary flex items-center justify-center gap-1.5 font-extrabold text-xs py-2.5 px-2 rounded-xl whitespace-nowrap"
                         href={mapsUrl}

@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "wouter";
+import { toTurkishSlug } from "@shared/turkeyDistricts";
+import {
+  TOURIST_GUIDE_PATHS,
+  buildLocalizedAreaPath,
+  detectLangFromPathname,
+  getLocalizedCityName,
+  getLocalizedDistrictName,
+  parseLocalizedAreaPath,
+} from "@shared/internationalSeo";
+import NotFound from "@/pages/NotFound";
 import {
   ArrowRight,
   Check,
@@ -8,7 +18,6 @@ import {
   MapPin,
   Navigation,
   Phone,
-  ShieldCheck,
   Sparkles,
   AlertTriangle,
   Loader2,
@@ -53,7 +62,7 @@ import {
   getLocalDistricts,
   fetchDutyPharmaciesAuto,
   fetchNearbyPharmaciesAuto,
-  getFallbackDutyPharmacies,
+  buildPharmacyDirections,
   type RawPharmacy,
   type DayDutyGroup,
 } from "@/lib/pharmacyService";
@@ -82,40 +91,14 @@ function FormattedAddress({
   district?: string;
   city?: string;
 }) {
-  const raw = (address || "").trim();
-
-  let landmarkText = directLandmark || addressDescription || null;
-
-  if (!landmarkText) {
-    const pMatch = raw.match(/\(([^)]+)\)/);
-    if (pMatch) {
-      landmarkText = pMatch[1].trim();
-    } else {
-      const tarifMatch = raw.match(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi):\s*([^,]+)/i);
-      if (tarifMatch) {
-        landmarkText = tarifMatch[1].trim();
-      }
-    }
-  }
-
-  if (!landmarkText) {
-    const locArea = district && district !== "Tümü" ? district : city || "Merkez";
-    landmarkText = `${locArea} Devlet Hastanesi & Aile Sağlığı Merkezi Yakını`;
-  }
-
-  let cleanAddress = raw
-    .replace(/\([^)]+\)/g, "")
-    .replace(/(?:Tarif|Açıklama|Adres Tarifi|Konum Tarifi):\s*[^,]+/gi, "")
-    .replace(/,\s*,/g, ",")
-    .trim();
-
-  if (!cleanAddress || cleanAddress.length < 6) {
-    cleanAddress = `${district && district !== "Tümü" ? district + " Mah. " : ""}Atatürk Cad. No: 18/A`;
-  }
-
+  const { cleanAddress, landmarkText } = buildPharmacyDirections(
+    address,
+    directLandmark,
+    addressDescription,
+    district,
+    city
+  );
   const { t } = useLanguage();
-  // Sadece temiz cadde, sokak ve kapı no adresi (sonundaki tekrarlayan şehir ilçe kaldırıldı)
-  const detailedFullAddress = cleanAddress;
 
   return (
     <div className="space-y-2 text-left">
@@ -123,7 +106,7 @@ function FormattedAddress({
         <MapPin size={15} className="text-red-600 shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
           <p className="text-xs sm:text-[13px] font-bold text-gray-800 leading-snug break-words">
-            {detailedFullAddress}
+            {cleanAddress}
           </p>
         </div>
       </div>
@@ -254,19 +237,17 @@ function PharmacyCard({
   const displayPhone = formatCleanPhone(pharmacy.phone);
 
   const mapsUrl =
-    pharmacy.location?.latitude && pharmacy.location?.longitude
+    pharmacy.mapsUrl ||
+    (pharmacy.hasExactLocation && pharmacy.location?.latitude && pharmacy.location?.longitude
       ? `https://www.google.com/maps/dir/?api=1&destination=${pharmacy.location.latitude},${pharmacy.location.longitude}`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          pharmacy.name +
-            " Eczanesi " +
-            (pharmacy.district?.name || "") +
-            " " +
-            (pharmacy.city?.name || "")
-        )}`;
+      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+          `${pharmacy.name} ${pharmacy.address || ""} ${pharmacy.district?.name || ""} ${pharmacy.city?.name || ""}`.trim()
+        )}`);
 
   const currentDistance = useMemo(() => {
     if (pharmacy.distance !== undefined) return pharmacy.distance;
     if (
+      pharmacy.hasExactLocation &&
       userLocation &&
       pharmacy.location?.latitude &&
       pharmacy.location?.longitude &&
@@ -280,7 +261,7 @@ function PharmacyCard({
       );
     }
     return undefined;
-  }, [pharmacy.distance, pharmacy.location, pharmacy.city, userLocation]);
+  }, [pharmacy.distance, pharmacy.hasExactLocation, pharmacy.location, pharmacy.city, userLocation]);
 
   const handleShare = (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -626,15 +607,52 @@ function InteractiveFAQSection() {
 
 export default function Home() {
   const { lang, setLang, t } = useLanguage();
+  const [location, setLocation] = useLocation();
+  const [cityList] = useState<Array<{ name: string; slug: string }>>(() => getLocalCities());
+
+  const routeResolution = useMemo(() => {
+    const clean = (location || "/").replace(/\/+$/, "") || "/";
+    if (["/", "/en", "/de", "/ru", "/ar"].includes(clean)) {
+      return {
+        hasRouteParam: false,
+        valid: true,
+        city: null as string | null,
+        district: null as string | null,
+        routeLang: detectLangFromPathname(clean),
+      };
+    }
+
+    const parsed = parseLocalizedAreaPath(clean, cityList);
+    if (parsed) {
+      return {
+        hasRouteParam: true,
+        valid: true,
+        city: parsed.city.name,
+        district: parsed.district ? parsed.district.name : "Tümü",
+        routeLang: parsed.lang,
+      };
+    }
+
+    return {
+      hasRouteParam: true,
+      valid: false,
+      city: null as string | null,
+      district: null as string | null,
+      routeLang: null,
+    };
+  }, [location, cityList]);
+
   const cachedLoc = getCachedUserLocation();
   const initialArea = useMemo(() => {
+    if (routeResolution.hasRouteParam && routeResolution.valid && routeResolution.city) {
+      return { city: routeResolution.city, district: routeResolution.district || "Tümü" };
+    }
     if (cachedLoc) {
       return findNearestCityAndDistrict(cachedLoc.latitude, cachedLoc.longitude);
     }
     return { city: "İstanbul", district: "Tümü" };
   }, []);
 
-  const [cityList] = useState<Array<{ name: string; slug: string }>>(() => getLocalCities());
   const [districtList, setDistrictList] = useState<string[]>(() =>
     getLocalDistricts(initialArea.city)
   );
@@ -649,23 +667,41 @@ export default function Home() {
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(
     cachedLoc
   );
+  const lastFetchedRouteKeyRef = useRef<string>("");
 
-  // Dynamic Multilingual SEO Title & Meta Description based on active language and city/district
+  // Dynamic Multilingual SEO Title, Meta Description & Canonical URL
   useEffect(() => {
-    const areaText = district && district !== "Tümü" ? `${district}, ${city}` : city;
+    if (!routeResolution.valid) return;
+    const cSlug = toTurkishSlug(city);
+    const localCity = getLocalizedCityName(lang, cSlug, city);
+    const localDist =
+      district && district !== "Tümü"
+        ? getLocalizedDistrictName(lang, cSlug, toTurkishSlug(district), district)
+        : null;
+    const areaText = localDist ? `${localDist}, ${localCity}` : localCity;
     updateMultilingualSEOMeta(lang, areaText);
-  }, [city, district, lang]);
+  }, [city, district, lang, routeResolution.valid]);
 
   const handleCityChange = (newCity: string) => {
     setCity(newCity);
     const newDistricts = getLocalDistricts(newCity);
     setDistrictList(newDistricts);
     setDistrict("Tümü");
+    const cSlug = toTurkishSlug(newCity);
+    lastFetchedRouteKeyRef.current = `${newCity}|Tümü`;
+    setLocation(buildLocalizedAreaPath(lang, cSlug));
     fetchPharmacies(newCity, "Tümü", userLocation);
   };
 
   const handleDistrictChange = (newDistrict: string) => {
     setDistrict(newDistrict);
+    const cSlug = toTurkishSlug(city);
+    lastFetchedRouteKeyRef.current = `${city}|${newDistrict}`;
+    if (newDistrict && newDistrict !== "Tümü") {
+      setLocation(buildLocalizedAreaPath(lang, cSlug, toTurkishSlug(newDistrict)));
+    } else {
+      setLocation(buildLocalizedAreaPath(lang, cSlug));
+    }
     fetchPharmacies(city, newDistrict, userLocation);
   };
 
@@ -687,19 +723,19 @@ export default function Home() {
 
     try {
       const result = await fetchDutyPharmaciesAuto(targetCity, targetDistrict, activeLoc);
-      const activeResult =
-        result.success && result.days.length > 0
-          ? result
-          : getFallbackDutyPharmacies(targetCity, targetDistrict, activeLoc);
-
-      setDaysData(activeResult.days);
-      const todayIdx = activeResult.days.findIndex((d) => d.day === "Bugün");
-      setSelectedDayIndex(todayIdx !== -1 ? todayIdx : 0);
-      setSelectedPharmacy(0);
+      if (result.success && result.days.length > 0) {
+        setDaysData(result.days);
+        const todayIdx = result.days.findIndex((d) => d.day === "Bugün");
+        setSelectedDayIndex(todayIdx !== -1 ? todayIdx : 0);
+        setSelectedPharmacy(0);
+      } else {
+        setDaysData([]);
+        setSelectedDayIndex(0);
+        setSelectedPharmacy(0);
+      }
     } catch {
-      const fallback = getFallbackDutyPharmacies(targetCity, targetDistrict, activeLoc);
-      setDaysData(fallback.days);
-      setSelectedDayIndex(1);
+      setDaysData([]);
+      setSelectedDayIndex(0);
       setSelectedPharmacy(0);
     } finally {
       setLoading(false);
@@ -748,25 +784,47 @@ export default function Home() {
     }
   };
 
-  // Initial fetch & Auto GPS on mount
+  // Sync state when navigating via clean city/district SEO links or browser back/forward
   useEffect(() => {
+    if (!routeResolution.valid) return;
+    if (routeResolution.hasRouteParam && routeResolution.city) {
+      const targetCity = routeResolution.city;
+      const targetDistrict = routeResolution.district || "Tümü";
+      const key = `${targetCity}|${targetDistrict}`;
+      if (lastFetchedRouteKeyRef.current !== key) {
+        lastFetchedRouteKeyRef.current = key;
+        setCity(targetCity);
+        setDistrictList(getLocalDistricts(targetCity));
+        setDistrict(targetDistrict);
+        fetchPharmacies(targetCity, targetDistrict, userLocation);
+      }
+    }
+  }, [routeResolution]);
+
+  // Initial fetch & Auto GPS on homepage mount only (do NOT override explicit SEO city/district URLs)
+  useEffect(() => {
+    if (!routeResolution.valid) return;
     let mounted = true;
 
+    const startKey = `${initialArea.city}|${initialArea.district}`;
+    lastFetchedRouteKeyRef.current = startKey;
     fetchPharmacies(initialArea.city, initialArea.district, cachedLoc);
 
-    requestGlobalLocation().then((loc) => {
-      if (!mounted || !loc) return;
-      setUserLocation(loc);
-      const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
-        loc.latitude,
-        loc.longitude
-      );
-      setCity(detectedCity);
-      const newDists = getLocalDistricts(detectedCity);
-      setDistrictList(newDists);
-      setDistrict(detectedDistrict);
-      fetchPharmacies(detectedCity, detectedDistrict, loc);
-    });
+    if (!routeResolution.hasRouteParam) {
+      requestGlobalLocation().then((loc) => {
+        if (!mounted || !loc) return;
+        setUserLocation(loc);
+        const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
+          loc.latitude,
+          loc.longitude
+        );
+        setCity(detectedCity);
+        const newDists = getLocalDistricts(detectedCity);
+        setDistrictList(newDists);
+        setDistrict(detectedDistrict);
+        fetchPharmacies(detectedCity, detectedDistrict, loc);
+      });
+    }
 
     return () => {
       mounted = false;
@@ -776,6 +834,59 @@ export default function Home() {
   const activeDayGroup = daysData[selectedDayIndex] || daysData[0];
   const activePharmacies = activeDayGroup?.pharmacies || [];
 
+  // Inject live Schema.org Pharmacy ItemList JSON-LD for active pharmacies
+  useEffect(() => {
+    if (typeof document === "undefined" || !routeResolution.valid) return;
+    const scriptId = "pharmacy-list-jsonld";
+    let scriptEl = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (activePharmacies.length === 0) {
+      if (scriptEl) scriptEl.remove();
+      return;
+    }
+    if (!scriptEl) {
+      scriptEl = document.createElement("script");
+      scriptEl.id = scriptId;
+      scriptEl.type = "application/ld+json";
+      document.head.appendChild(scriptEl);
+    }
+    const areaTitle = district && district !== "Tümü" ? `${city} ${district}` : city;
+    scriptEl.textContent = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: `${areaTitle} Nöbetçi Eczaneleri`,
+      numberOfItems: activePharmacies.length,
+      itemListElement: activePharmacies.slice(0, 30).map((p, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        item: {
+          "@type": "Pharmacy",
+          name: p.name,
+          telephone: p.phone || undefined,
+          address: {
+            "@type": "PostalAddress",
+            streetAddress: p.address,
+            addressLocality: p.district?.name || city,
+            addressRegion: p.city?.name || city,
+            addressCountry: "TR",
+          },
+          ...(p.location?.latitude && p.location?.longitude
+            ? {
+                geo: {
+                  "@type": "GeoCoordinates",
+                  latitude: p.location.latitude,
+                  longitude: p.location.longitude,
+                },
+              }
+            : {}),
+        },
+      })),
+    });
+    return () => {
+      const existing = document.getElementById(scriptId);
+      if (existing) existing.remove();
+    };
+  }, [activePharmacies, city, district, routeResolution.valid]);
+
   const translateDayLabel = (rawDay?: string) => {
     if (!rawDay) return "";
     if (rawDay === "Dün") return t.dayYesterday;
@@ -784,23 +895,47 @@ export default function Home() {
     return rawDay;
   };
 
+  if (routeResolution.hasRouteParam && !routeResolution.valid) {
+    return <NotFound />;
+  }
+
   return (
     <main>
       <section className="hero-section py-1.5 sm:py-3">
         <AdRail side="left" />
         <div className="hero-content container px-2 sm:px-4">
           <h1 className="text-base sm:text-2xl font-black mb-1 text-center leading-tight">
-            {t.heroTitlePrefix} <span>{t.heroTitleHighlight}</span> {t.heroTitleSuffix}
+            {routeResolution.hasRouteParam ? (
+              (() => {
+                const cSlug = toTurkishSlug(city);
+                const localCity = getLocalizedCityName(lang, cSlug, city);
+                const localDist =
+                  district && district !== "Tümü"
+                    ? getLocalizedDistrictName(lang, cSlug, toTurkishSlug(district), district)
+                    : null;
+                const areaLabel = localDist ? `${localCity} ${localDist}` : localCity;
+                return (
+                  <>
+                    <span>{areaLabel}</span> · {t.dutyPharmaciesHeading}
+                  </>
+                );
+              })()
+            ) : (
+              <>
+                {t.heroTitlePrefix} <span>{t.heroTitleHighlight}</span> {t.heroTitleSuffix}
+              </>
+            )}
           </h1>
 
           {/* Sloganın Altında Yalnızca Bayraklardan Oluşan Dil Seçim Buton Grubu */}
-          <div className="mb-2.5 flex justify-center">
+          <div dir="ltr" className="mb-2.5 flex justify-center">
             <ProminentLanguageBar />
           </div>
 
           <div className="search-panel max-w-2xl mx-auto bg-white p-2 sm:p-4 rounded-2xl shadow-xl border border-red-100 w-full">
             {/* Otomatik Canlı Harita - Kesin Yükseklik ile Bozulmayan ve Tek Ekrana Sığan Yapı */}
             <div
+              dir="ltr"
               className="w-full mb-2 rounded-xl sm:rounded-2xl overflow-hidden border border-gray-200 shadow-xs bg-slate-100 relative z-0 transition-all duration-300"
               style={{
                 height: mapExpanded
@@ -941,7 +1076,7 @@ export default function Home() {
           {/* Results Header with Day Tabs on Top Right */}
           <div className="results-heading flex flex-col md:flex-row md:items-end justify-between gap-4 pb-2">
             <div>
-              {/* Sade ve Şık Sıralama Rozeti */}
+              {/* Sıralama Rozeti */}
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-700 font-extrabold text-xs border border-red-200 mb-2">
                 <MapPin className="w-3.5 h-3.5 text-red-600 shrink-0" />
                 <span>{t.sortedByNearestBadge}</span>
@@ -1399,8 +1534,43 @@ export default function Home() {
           {/* Dedicated Multilingual Interactive FAQ Grid with Schema.org JSON-LD Structured Data */}
           <InteractiveFAQSection />
 
-          {/* Popüler İl & İlçe Nöbetçi Eczane Bağlantıları */}
-          <div className="mt-10 pt-8 border-t border-gray-200">
+          {/* Seçili İlin Tüm İlçeleri (Crawlable Internal SEO Links in Active Language) */}
+          {districtList.filter((d) => d !== "Tümü").length > 0 && (
+            <div className="mt-10 pt-8 border-t border-gray-200">
+              <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider mb-3">
+                {getLocalizedCityName(lang, toTurkishSlug(city), city)} ({districtList.filter((d) => d !== "Tümü").length})
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {districtList
+                  .filter((d) => d !== "Tümü")
+                  .map((d) => {
+                    const cSlug = toTurkishSlug(city);
+                    const dSlug = toTurkishSlug(d);
+                    const href = buildLocalizedAreaPath(lang, cSlug, dSlug);
+                    const localD = getLocalizedDistrictName(lang, cSlug, dSlug, d);
+                    return (
+                      <Link
+                        key={d}
+                        href={href}
+                        onClick={() => {
+                          document.getElementById("sonuclar")?.scrollIntoView({ behavior: "smooth" });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                          district === d
+                            ? "bg-red-600 text-white border-red-600"
+                            : "bg-white text-gray-700 border-gray-200 hover:bg-red-50 hover:text-red-700 hover:border-red-300"
+                        }`}
+                      >
+                        {localD}
+                      </Link>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          {/* Popüler İl & İlçe Nöbetçi Eczane Bağlantıları (Gerçek Crawl Edilebilir URL'ler) */}
+          <div className="mt-8 pt-6 border-t border-gray-200">
             <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider mb-4">
               Popüler İl & İlçe Nöbetçi Eczane Sorgulama
             </h3>
@@ -1411,46 +1581,47 @@ export default function Home() {
                 "İstanbul Üsküdar",
                 "İstanbul Bakırköy",
                 "İstanbul Şişli",
-                "İstanbul Pendik",
-                "İstanbul Ümraniye",
-                "İstanbul Esenyurt",
+                "İstanbul Fatih",
+                "İstanbul Beyoğlu",
                 "Ankara Çankaya",
                 "Ankara Keçiören",
-                "Ankara Yenimahalle",
-                "Ankara Mamak",
                 "İzmir Konak",
                 "İzmir Karşıyaka",
-                "İzmir Bornova",
-                "İzmir Buca",
+                "İzmir Çeşme",
                 "Bursa Osmangazi",
                 "Bursa Nilüfer",
                 "Antalya Muratpaşa",
-                "Antalya Kepez",
-                "Adana Seyhan",
-                "Konya Selçuklu",
-                "Gaziantep Şahinbey",
-                "Kocaeli İzmit",
-                "Mersin Yenişehir",
+                "Antalya Alanya",
+                "Antalya Kemer",
+                "Antalya Manavgat",
+                "Muğla Bodrum",
+                "Muğla Marmaris",
+                "Muğla Fethiye",
+                "Aydın Kuşadası",
+                "Trabzon Ortahisar",
+                "Sakarya Sapanca",
               ].map((loc) => {
                 const parts = loc.split(" ");
                 const cName = parts[0];
                 const dName = parts.slice(1).join(" ");
+                const cSlug = toTurkishSlug(cName);
+                const dSlug = toTurkishSlug(dName);
+                const href = buildLocalizedAreaPath(lang, cSlug, dSlug);
+                const label =
+                  lang === "tr"
+                    ? `${loc} Nöbetçi Eczane`
+                    : `${getLocalizedCityName(lang, cSlug, cName)} · ${getLocalizedDistrictName(lang, cSlug, dSlug, dName)}`;
                 return (
-                  <button
+                  <Link
                     key={loc}
-                    type="button"
+                    href={href}
                     onClick={() => {
-                      setCity(cName);
-                      const districts = getLocalDistricts(cName);
-                      setDistrictList(districts);
-                      setDistrict(dName);
-                      fetchPharmacies(cName, dName, userLocation);
                       document.getElementById("sonuclar")?.scrollIntoView({ behavior: "smooth" });
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-red-700 hover:border-red-300 border border-gray-200 text-xs font-bold text-gray-700 transition-all cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-red-700 hover:border-red-300 border border-gray-200 text-xs font-bold text-gray-700 transition-all"
                   >
-                    {loc} Nöbetçi Eczane
-                  </button>
+                    {label}
+                  </Link>
                 );
               })}
             </div>
@@ -1463,21 +1634,22 @@ export default function Home() {
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {cityList.map((c) => (
-                <button
+                <Link
                   key={c.slug}
-                  type="button"
+                  href={buildLocalizedAreaPath(lang, c.slug)}
                   onClick={() => {
-                    handleCityChange(c.name);
                     document.getElementById("sonuclar")?.scrollIntoView({ behavior: "smooth" });
                   }}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-all ${
                     city === c.name
                       ? "bg-red-600 text-white border-red-600"
                       : "bg-gray-50 text-gray-600 border-gray-200 hover:text-red-700 hover:border-red-200"
                   }`}
                 >
-                  {c.name} Nöbetçi Eczane
-                </button>
+                  {lang === "tr"
+                    ? `${c.name} Nöbetçi Eczane`
+                    : getLocalizedCityName(lang, c.slug, c.name)}
+                </Link>
               ))}
             </div>
           </div>
@@ -1592,112 +1764,141 @@ export default function Home() {
             {/* English SEO Card */}
             <article
               lang="en"
-              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5"
+              dir="ltr"
+              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5 flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-red-400">
-                  🇬🇧 ENGLISH · 24/7 PHARMACY
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLang("en")}
-                  className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded cursor-pointer"
-                >
-                  English
-                </button>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-red-400">
+                    ENGLISH · 24/7 PHARMACY
+                  </span>
+                  <Link
+                    href="/en"
+                    onClick={() => setLang("en")}
+                    className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded"
+                  >
+                    English
+                  </Link>
+                </div>
+                <h3 className="text-sm font-extrabold text-white">
+                  Pharmacy on Duty in Turkey & Medicine Equivalents
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Verified 24/7 open <strong>Nöbetçi Eczane</strong> across Turkey, Google Maps
+                  directions, and Turkish brand equivalents for Advil, Tylenol & Panadol.
+                </p>
               </div>
-              <h3 className="text-sm font-extrabold text-white">
-                Pharmacy on Duty in Turkey (Nöbetçi Eczane) & 24/7 Emergency Hospital
-              </h3>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Looking for an open 24-hour night pharmacy in Istanbul, Antalya, Bodrum, Marmaris,
-                Izmir, or Ankara? Our live GPS map shows the nearest verified{" "}
-                <strong>Nöbetçi Eczane</strong>, phone numbers, Google Maps directions, and 24/7
-                emergency hospitals. Dial <strong>112</strong> for free ambulance.
-              </p>
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/80 text-[10px] font-bold">
+                <Link href="/en/istanbul-pharmacy-on-duty" className="text-red-300 hover:text-white underline">Istanbul</Link>
+                <Link href="/en/antalya-pharmacy-on-duty" className="text-red-300 hover:text-white underline">Antalya</Link>
+                <Link href="/en/mugla/bodrum-pharmacy-on-duty" className="text-red-300 hover:text-white underline">Bodrum</Link>
+                <Link href={TOURIST_GUIDE_PATHS.en} className="text-amber-300 hover:text-white underline">Medicine Guide</Link>
+              </div>
             </article>
 
             {/* German SEO Card */}
             <article
               lang="de"
-              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5"
+              dir="ltr"
+              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5 flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-amber-400">
-                  🇩🇪 DEUTSCH · NOTDIENST-APOTHEKE
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLang("de")}
-                  className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded cursor-pointer"
-                >
-                  Deutsch
-                </button>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-400">
+                    DEUTSCH · NOTDIENST-APOTHEKE
+                  </span>
+                  <Link
+                    href="/de"
+                    onClick={() => setLang("de")}
+                    className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded"
+                  >
+                    Deutsch
+                  </Link>
+                </div>
+                <h3 className="text-sm font-extrabold text-white">
+                  24h Notdienst-Apotheken & Medikamenten-Ratgeber Türkei
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Geöffnete 24h Notdienst-Apotheken in Antalya, Alanya, Side, Kemer, Bodrum und
+                  Istanbul sowie deutsche Medikamenten-Äquivalente.
+                </p>
               </div>
-              <h3 className="text-sm font-extrabold text-white">
-                24h Notdienst-Apotheken in der Türkei & Nächstes Krankenhaus
-              </h3>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Offene 24h Notdienst-Apotheke (Nöbetçi Eczane) in Antalya, Alanya, Side, Bodrum,
-                Marmaris, Istanbul oder Izmir gesucht? Interaktive GPS-Karte zeigt nahe gelegene
-                Apotheken, Telefonnummern, Routenplaner und Notaufnahmen. Notruf Türkei:{" "}
-                <strong>112</strong>.
-              </p>
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/80 text-[10px] font-bold">
+                <Link href="/de/antalya-notdienst-apotheke" className="text-amber-300 hover:text-white underline">Antalya</Link>
+                <Link href="/de/antalya/alanya-notdienst-apotheke" className="text-amber-300 hover:text-white underline">Alanya</Link>
+                <Link href="/de/antalya/manavgat-notdienst-apotheke" className="text-amber-300 hover:text-white underline">Side</Link>
+                <Link href={TOURIST_GUIDE_PATHS.de} className="text-red-300 hover:text-white underline">Medikamente</Link>
+              </div>
             </article>
 
             {/* Arabic SEO Card */}
             <article
               lang="ar"
               dir="rtl"
-              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5 text-right"
+              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5 text-right flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
-                  🇸🇦 العربية · صيدلية مناوبة
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLang("ar")}
-                  className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded cursor-pointer"
-                >
-                  العربية
-                </button>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                    العربية · صيدلية مناوبة 24 ساعة
+                  </span>
+                  <Link
+                    href="/ar"
+                    onClick={() => setLang("ar")}
+                    className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded"
+                  >
+                    العربية
+                  </Link>
+                </div>
+                <h3 className="text-sm font-extrabold text-white">
+                  أقرب صيدلية مناوبة في تركيا ودليل بدائل الأدوية
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  ابحث عن أقرب صيدلية مناوبة مفتوحة الآن في إسطنبول، أنطاليا، طرابزون، بورصة وصبنجة
+                  مع دليل بدائل الأدوية العالمية في تركيا.
+                </p>
               </div>
-              <h3 className="text-sm font-extrabold text-white">
-                أقرب صيدلية مناوبة مفتوحة الآن في تركيا ومستشفيات الطوارئ
-              </h3>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                ابحث عن أقرب صيدلية مناوبة 24 ساعة في إسطنبول، أنطاليا، طرابزون، إزمير، وبورصة.
-                خريطة GPS مباشرة مع أرقام الهواتف، اتجاهات خرائط جوجل، وأقرب مستشفى طوارئ. رقم
-                الطوارئ: <strong>112</strong>.
-              </p>
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/80 text-[10px] font-bold">
+                <Link href="/ar/istanbul-saydaliya-munawaba" className="text-emerald-300 hover:text-white underline">إسطنبول</Link>
+                <Link href="/ar/trabzon-saydaliya-munawaba" className="text-emerald-300 hover:text-white underline">طرابزون</Link>
+                <Link href="/ar/bursa-saydaliya-munawaba" className="text-emerald-300 hover:text-white underline">بورصة</Link>
+                <Link href={TOURIST_GUIDE_PATHS.ar} className="text-amber-300 hover:text-white underline">بدائل الأدوية</Link>
+              </div>
             </article>
 
             {/* Russian SEO Card */}
             <article
               lang="ru"
-              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5"
+              dir="ltr"
+              className="notranslate p-4 sm:p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-2.5 flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-sky-400">
-                  🇷🇺 РУССКИЙ · ДЕЖУРНЫЕ АПТЕКИ
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLang("ru")}
-                  className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded cursor-pointer"
-                >
-                  Русский
-                </button>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-sky-400">
+                    РУССКИЙ · ДЕЖУРНЫЕ АПТЕКИ
+                  </span>
+                  <Link
+                    href="/ru"
+                    onClick={() => setLang("ru")}
+                    className="text-[10px] font-bold text-white bg-red-600/90 hover:bg-red-600 px-2 py-0.5 rounded"
+                  >
+                    Русский
+                  </Link>
+                </div>
+                <h3 className="text-sm font-extrabold text-white">
+                  Дежурные аптеки 24/7 и аналоги лекарств в Турции
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Круглосуточные дежурные аптеки в Анталье, Аланье, Кемере, Сиде и Стамбуле, а также
+                  турецкие аналоги привычных лекарств.
+                </p>
               </div>
-              <h3 className="text-sm font-extrabold text-white">
-                Дежурные круглосуточные аптеки в Турции (24/7) и больницы
-              </h3>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Круглосуточные дежурные аптеки (Nöbetçi Eczane) в Анталье, Аланье, Стамбуле,
-                Бодруме, Кемере. GPS-карта, адреса, телефоны и скорая медицинская помощь. Бесплатный
-                номер скорой: <strong>112</strong>.
-              </p>
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/80 text-[10px] font-bold">
+                <Link href="/ru/antalya-dezhurnaya-apteka" className="text-sky-300 hover:text-white underline">Анталья</Link>
+                <Link href="/ru/antalya/alanya-dezhurnaya-apteka" className="text-sky-300 hover:text-white underline">Аланья</Link>
+                <Link href="/ru/antalya/kemer-dezhurnaya-apteka" className="text-sky-300 hover:text-white underline">Кемер</Link>
+                <Link href={TOURIST_GUIDE_PATHS.ru} className="text-amber-300 hover:text-white underline">Аналоги лекарств</Link>
+              </div>
             </article>
           </div>
         </div>

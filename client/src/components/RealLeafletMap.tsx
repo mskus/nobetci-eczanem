@@ -16,6 +16,8 @@ export interface RawPharmacy {
   phone: string;
   phone2?: string | null;
   location?: PharmacyLocation;
+  hasExactLocation?: boolean;
+  mapsUrl?: string;
   city?: { name: string; slug: string };
   district?: { name: string; slug: string };
   duty?: { date: string; isVerified: boolean };
@@ -202,7 +204,13 @@ export function RealLeafletMap({
         zIndexOffset: isSelected ? 800 : 100,
       }).addTo(map);
 
-      const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+      const mapsUrl =
+        pharmacy.mapsUrl ||
+        (pharmacy.hasExactLocation !== false
+          ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+          : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+              `${pharmacy.name} ${pharmacy.address || ""} ${pharmacy.district?.name || ""} ${pharmacy.city?.name || ""}`.trim()
+            )}`);
       const distanceBadge =
         pharmacy.distance !== undefined
           ? `<div style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 800; margin-bottom: 4px;">📍 ${formatDistance(pharmacy.distance)}</div>`
