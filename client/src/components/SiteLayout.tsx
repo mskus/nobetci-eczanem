@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAdSense } from "@/lib/adsenseService";
 import { SUPPORTED_LANGUAGES, useLanguage } from "@/lib/i18n";
+import { OfflineIndicator, PWAInstallButton } from "@/components/PWAInstallControls";
 
 type SiteLayoutProps = {
   children: React.ReactNode;
@@ -185,36 +186,11 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
                 {t.navToolsBadge}
               </span>
             </Link>
-
-            {/* 5. Tüm Eczaneler */}
-            <Link
-              href="/tum-eczaneler"
-              className={`px-2.5 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                location === "/tum-eczaneler"
-                  ? "bg-gray-900 text-white shadow-xs"
-                  : "text-gray-800 hover:bg-gray-100"
-              }`}
-            >
-              <Building2 size={14} className="text-gray-600 shrink-0" />
-              <span>{t.navAllPharmacies}</span>
-            </Link>
-
-            {/* 6. Türkiye'de Sağlık (WHO) */}
-            <Link
-              href="/turkiyede-saglik"
-              className={`px-2.5 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                location === "/turkiyede-saglik"
-                  ? "bg-cyan-800 text-white shadow-xs"
-                  : "text-gray-800 hover:bg-gray-100"
-              }`}
-            >
-              <Globe2 size={14} className="text-cyan-700 shrink-0" />
-              <span>{t.navHealthInTurkey}</span>
-            </Link>
           </nav>
 
-          {/* Header Mobile Menu Button (Language selector removed from header) */}
+          {/* Header Actions: PWA Install + Mobile Menu Button */}
           <div className="header-actions flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               className="mobile-menu-button cursor-pointer shrink-0"
@@ -321,30 +297,12 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
               </Link>
 
               <Link
-                href="/tum-eczaneler"
-                onClick={() => setMobileOpen(false)}
-                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 font-bold text-xs text-slate-800"
-              >
-                <Building2 size={15} className="text-slate-700 shrink-0" />
-                <span className="truncate">10. {t.navAllPharmacies}</span>
-              </Link>
-
-              <Link
                 href="/veri-kaynaklari"
                 onClick={() => setMobileOpen(false)}
-                className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center gap-2 font-bold text-xs text-indigo-900"
+                className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center gap-2 font-bold text-xs text-indigo-900 col-span-2"
               >
                 <ShieldCheck size={15} className="text-indigo-600 shrink-0" />
-                <span className="truncate">11. {t.navTokenData}</span>
-              </Link>
-
-              <Link
-                href="/turkiyede-saglik"
-                onClick={() => setMobileOpen(false)}
-                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 font-bold text-xs text-slate-800"
-              >
-                <Globe2 size={15} className="text-cyan-700 shrink-0" />
-                <span className="truncate">12. {t.navHealthInTurkey}</span>
+                <span className="truncate">10. {t.navTokenData}</span>
               </Link>
             </div>
           </nav>
@@ -427,6 +385,8 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
         </button>
       </nav>
 
+      <OfflineIndicator />
+
 
       <footer className="site-footer bg-gray-950 text-white pt-12 pb-8 border-t border-gray-800">
         <div className="container max-w-6xl mx-auto px-4">
@@ -435,9 +395,8 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
               <Brand />
               <p className="text-xs sm:text-sm text-gray-400 max-w-md leading-relaxed">
                 Nöbetçi Eczanem; Türkiye genelinde 81 il ve 973 ilçede açık olan nöbetçi eczaneleri,
-                7/24 acil hastaneleri, SGK katkı payı hesaplayıcıyı, polen & hava indeksini, TİTCK
-                ilaç geri çekme bültenlerini ve WHO sağlık göstergelerini tek ekranda sunan bağımsız
-                sağlık portalıdır.
+                7/24 acil hastaneleri, SGK katkı payı hesaplayıcıyı, polen & hava indeksini ve TİTCK
+                ilaç geri çekme bültenlerini tek ekranda sunan bağımsız sağlık portalıdır.
               </p>
             </div>
 
@@ -452,9 +411,6 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
                 <Link href="/en-yakin-hastane" className="hover:text-red-400">
                   En Yakın Hastane & ASM
                 </Link>
-                <Link href="/tum-eczaneler" className="hover:text-white">
-                  81 İl Tüm Eczaneler Rehberi
-                </Link>
                 <Link href="/sgk-katki-payi-hesaplayici" className="hover:text-emerald-400">
                   SGK Katkı Payı Hesaplayıcı
                 </Link>
@@ -466,9 +422,6 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
                 </Link>
                 <Link href="/kan-bagisi" className="hover:text-red-400">
                   Kızılay Kan Bağış Noktaları
-                </Link>
-                <Link href="/turkiyede-saglik" className="hover:text-cyan-400">
-                  Türkiye'de Sağlık (WHO & UNICEF)
                 </Link>
               </div>
             </div>

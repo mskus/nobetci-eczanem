@@ -670,3 +670,74 @@ export async function fetchNearbyPharmaciesAuto(
   // 2. Try city-wide official fetch for detected city relative to GPS
   return fetchDutyPharmaciesAuto(detectedCity, detectedDistrict, userLoc);
 }
+
+/**
+ * Fetch nearest 26 duty pharmacies from an exact anchor coordinate regardless of city/district boundaries.
+ */
+export async function fetchNearest26PharmaciesAuto(
+  latitude: number,
+  longitude: number,
+  seedPharmacies: RawPharmacy[] = []
+): Promise<{ date: string; pharmacies: RawPharmacy[] }> {
+  const today = new Date().toISOString().split("T")[0];
+  let fetchedList: RawPharmacy[] = [];
+  let date = today;
+
+  try {
+    const res = await safeFetchJson<any>(
+      `${API_BASE_URL}/api/pharmacies/nearest-26?latitude=${latitude}&longitude=${longitude}`,
+      undefined,
+      11000
+    );
+    if (res?.success && Array.isArray(res.data?.pharmacies)) {
+      fetchedList = res.data.pharmacies;
+      if (res.data.date) date = res.data.date;
+    }
+  } catch {
+    // ignore, fallback below
+  }
+
+  // Merge and deduplicate fetched + already active pharmacies, recomputing distance from anchor
+  const seen = new Set<string>();
+  const combined: RawPharmacy[] = [];
+
+  for (const p of [...fetchedList, ...seedPharmacies]) {
+    const key = toTurkishSlug(`${p.name || ""}-${p.phone || ""}-${p.address || ""}`);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    let dist = p.distance;
+    if (p.hasExactLocation && p.location?.latitude && p.location?.longitude) {
+      dist = Number(
+        calculateDistanceKm(
+          latitude,
+          longitude,
+          p.location.latitude,
+          p.location.longitude
+        ).toFixed(2)
+      );
+    } else if (dist === undefined) {
+      const fallbackCoords = getDistrictCoordinates(
+        p.city?.name || "İstanbul",
+        p.district?.name
+      );
+      dist = Number(
+        calculateDistanceKm(
+          latitude,
+          longitude,
+          fallbackCoords.lat,
+          fallbackCoords.lng
+        ).toFixed(2)
+      );
+    }
+
+    combined.push({ ...p, distance: dist });
+  }
+
+  combined.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
+  return {
+    date,
+    pharmacies: combined.slice(0, 26),
+  };
+}
+

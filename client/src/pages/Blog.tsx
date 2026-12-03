@@ -362,7 +362,7 @@ export const ARTICLES_DATA: Article[] = [
     readTime: "4 dk okuma",
     date: "19 Eylül 2026",
     accentColor: "from-teal-600 to-emerald-800",
-    relatedRoute: { href: "/tum-eczaneler", label: "81 İl Tüm Eczaneler Rehberi" },
+    relatedRoute: { href: "/", label: "81 İl Canlı Nöbetçi Eczaneler" },
     keywords: [
       "e-nabız giriş",
       "kan tahlil sonucu öğrenme",

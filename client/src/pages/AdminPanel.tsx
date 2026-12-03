@@ -23,6 +23,8 @@ import {
   AlertCircle,
   Eye,
   Check,
+  Globe2,
+  Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageIntro } from "@/components/SiteLayout";
@@ -92,6 +94,15 @@ export default function AdminPanel() {
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+
+  // IndexNow SEO Push State
+  const [indexNowSending, setIndexNowSending] = useState(false);
+  const [lastIndexNowInfo, setLastIndexNowInfo] = useState<{
+    submittedUrls?: number;
+    status?: number;
+    message?: string;
+    at?: string;
+  } | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -315,6 +326,34 @@ export default function AdminPanel() {
     setConfirmPw("");
   };
 
+  // Ping Bing & Yandex via IndexNow
+  const handleSendIndexNow = async () => {
+    setIndexNowSending(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/seo/indexnow`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      setLastIndexNowInfo({
+        submittedUrls: json.submittedUrls,
+        status: json.status,
+        message: json.message,
+        at: new Date().toLocaleTimeString("tr-TR"),
+      });
+      if (json.success || json.ok) {
+        toast.success(`Bing & Yandex IndexNow bildirimi gönderildi!`, {
+          description: `${json.submittedUrls || 0} URL anlık tarama kuyruğuna iletildi (HTTP ${json.status || 200}).`,
+        });
+      } else {
+        toast.warning(json.message || "IndexNow yanıtı kontrol ediniz.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "IndexNow isteği gönderilemedi.");
+    } finally {
+      setIndexNowSending(false);
+    }
+  };
+
   // Format Duration seconds into human readable
   const formatDuration = (secs: number) => {
     const mins = Math.floor(secs / 60);
@@ -492,6 +531,37 @@ export default function AdminPanel() {
         {/* 1. SEKME: KULLANICI İSTATİSTİKLERİ & VAKİT RAPORU */}
         {activeTab === "analytics" && (
           <div className="space-y-6">
+            {/* Bing & Yandex Hızlı İndeksleme (IndexNow) */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white border border-slate-700 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-400 flex items-center justify-center shrink-0">
+                  <Globe2 size={20} />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                    Bing &amp; Yandex IndexNow Anlık İndeksleme
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    81 il, turistik bölgeler ve çok dilli sayfaları (TR/EN/DE/RU/AR) tek tıkla Bing ve Yandex botlarına bildirin.
+                  </p>
+                  {lastIndexNowInfo && (
+                    <p className="text-[11px] font-bold text-emerald-300 mt-1">
+                      Son Bildirim ({lastIndexNowInfo.at}): {lastIndexNowInfo.submittedUrls ?? 0} URL gönderildi · Durum: HTTP {lastIndexNowInfo.status ?? 200}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSendIndexNow}
+                disabled={indexNowSending}
+                className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+              >
+                {indexNowSending ? <RefreshCw size={15} className="animate-spin" /> : <Send size={15} />}
+                <span>{indexNowSending ? "Gönderiliyor..." : "Bing & Yandex IndexNow Bildir"}</span>
+              </button>
+            </div>
+
             {/* 4'lü Özet Kartları */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs">

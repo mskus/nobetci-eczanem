@@ -6,7 +6,9 @@ import {
   TOURIST_CITY_NAMES,
   TOURIST_DISTRICTS,
   TOURIST_GUIDE_PATHS,
+  TOURIST_LANDMARKS,
   TURKEY_MEDICINE_EQUIVALENTS,
+  buildLandmarkPath,
   buildLocalizedAreaPath,
   getLocalizedCityName,
   getLocalizedDistrictName,
@@ -54,14 +56,6 @@ const STATIC_ROUTES: Record<string, StaticPageMeta> = {
     h1: "En Yakın 7/24 Acil Hastane, Devlet Hastanesi ve Sağlık Ocağı (ASM)",
     lead: "GPS konumunuz veya il/ilçe seçiminize göre size en yakın acil servisleri, kamu hastanelerini ve Aile Sağlığı Merkezlerini mesafe sırasıyla görüntüleyin.",
     breadcrumbName: "En Yakın Hastane ve Acil Servis",
-  },
-  "/tum-eczaneler": {
-    title: "81 İl Tüm Nöbetçi Eczaneler ve Rehber | Nöbetçi Eczanem",
-    description:
-      "Türkiye'nin 81 il ve 973 ilçesindeki açık nöbetçi eczaneleri tek ekranda arayın. Güncel adres tarifi, telefon numarası ve Google Haritalar yol tarifi.",
-    h1: "81 İl Tüm Nöbetçi Eczaneler Rehberi",
-    lead: "İl ve ilçe seçerek bugün nöbetçi olan tüm eczanelerin adres, telefon ve yol tarifi bilgilerine anında ulaşın.",
-    breadcrumbName: "Tüm Eczaneler",
   },
   "/saglik-araclari": {
     title: "SGK Katkı Payı, İlaç Etkileşim & Sağlık Araçları | Nöbetçi Eczanem",
@@ -118,14 +112,6 @@ const STATIC_ROUTES: Record<string, StaticPageMeta> = {
     h1: "7/24 Acil İlk Yardım ve Müdahale Rehberi",
     lead: "Acil durumlarda 112'yi aradıktan sonra doğru ve güvenli ilk yardım adımlarını adım adım inceleyin.",
     breadcrumbName: "Acil İlk Yardım Rehberi",
-  },
-  "/turkiyede-saglik": {
-    title: "Türkiye Sağlık İstatistikleri ve Eczane Verileri | Nöbetçi Eczanem",
-    description:
-      "Türkiye 81 il eczane dağılımı, hastane yatak kapasiteleri, 112 acil sağlık verileri ve sağlık sistemi göstergeleri.",
-    h1: "Türkiye'de Sağlık, Eczane ve Hastane İstatistikleri",
-    lead: "81 ilin eczane sayısı, hastane altyapısı ve acil sağlık hizmetlerine dair güncel karşılaştırmalı veriler.",
-    breadcrumbName: "Türkiye'de Sağlık",
   },
   "/blog": {
     title: "2026 Güncel İlaç Fiyatları ve Sağlık Rehberi | Nöbetçi Eczanem",
@@ -851,7 +837,7 @@ export async function renderSeoHtml(params: {
     };
   }
 
-  // 3. Localized City or District SEO Landing Page (TR + EN + DE + RU + AR)
+  // 3. Localized City, District, OR Landmark/Resort/Airport SEO Landing Page (TR + EN + DE + RU + AR)
   const area = parseLocalizedAreaPath(cleanPath, citiesData);
   if (area) {
     const lang = area.lang;
@@ -859,8 +845,12 @@ export async function renderSeoHtml(params: {
     const distSlug = area.district?.slug;
     const todayLabel = formatTodayForLang(lang);
 
-    const localCity = getLocalizedCityName(lang, citySlug, area.city.name);
-    const localDistrict = area.district
+    const localCity = area.landmark
+      ? area.landmark.labels[lang]
+      : getLocalizedCityName(lang, citySlug, area.city.name);
+    const localDistrict = area.landmark
+      ? null
+      : area.district
       ? getLocalizedDistrictName(lang, citySlug, area.district.slug, area.district.name)
       : null;
     const areaLabel = localDistrict ? `${localDistrict}, ${localCity}` : localCity;
@@ -873,17 +863,29 @@ export async function renderSeoHtml(params: {
     );
 
     const copy = buildLocalizedAreaSeoCopy(lang, localCity, localDistrict, todayLabel, pharmacies.length);
-    const canonicalUrl = `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, citySlug, distSlug)}`;
+    const canonicalPath = area.landmark
+      ? buildLandmarkPath(lang, area.landmark.slug)
+      : buildLocalizedAreaPath(lang, citySlug, distSlug);
+    const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
 
-    // Build exact 5-way cross-language hreflang cluster for this exact city/district!
-    const hreflangs: HreflangCluster = {
-      tr: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
-      en: `${SITE_ORIGIN}${buildLocalizedAreaPath("en", citySlug, distSlug)}`,
-      de: `${SITE_ORIGIN}${buildLocalizedAreaPath("de", citySlug, distSlug)}`,
-      ru: `${SITE_ORIGIN}${buildLocalizedAreaPath("ru", citySlug, distSlug)}`,
-      ar: `${SITE_ORIGIN}${buildLocalizedAreaPath("ar", citySlug, distSlug)}`,
-      xDefault: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
-    };
+    // Build exact 5-way cross-language hreflang cluster for this exact city/district/landmark!
+    const hreflangs: HreflangCluster = area.landmark
+      ? {
+          tr: `${SITE_ORIGIN}${buildLandmarkPath("tr", area.landmark.slug)}`,
+          en: `${SITE_ORIGIN}${buildLandmarkPath("en", area.landmark.slug)}`,
+          de: `${SITE_ORIGIN}${buildLandmarkPath("de", area.landmark.slug)}`,
+          ru: `${SITE_ORIGIN}${buildLandmarkPath("ru", area.landmark.slug)}`,
+          ar: `${SITE_ORIGIN}${buildLandmarkPath("ar", area.landmark.slug)}`,
+          xDefault: `${SITE_ORIGIN}${buildLandmarkPath("tr", area.landmark.slug)}`,
+        }
+      : {
+          tr: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
+          en: `${SITE_ORIGIN}${buildLocalizedAreaPath("en", citySlug, distSlug)}`,
+          de: `${SITE_ORIGIN}${buildLocalizedAreaPath("de", citySlug, distSlug)}`,
+          ru: `${SITE_ORIGIN}${buildLocalizedAreaPath("ru", citySlug, distSlug)}`,
+          ar: `${SITE_ORIGIN}${buildLocalizedAreaPath("ar", citySlug, distSlug)}`,
+          xDefault: `${SITE_ORIGIN}${buildLocalizedAreaPath("tr", citySlug, distSlug)}`,
+        };
 
     const breadcrumbItems: any[] = [
       {
@@ -1076,7 +1078,6 @@ export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
     })),
     // Core Turkish health portal pages
     { loc: `${SITE_ORIGIN}/en-yakin-hastane`, changefreq: "daily", priority: "0.9" },
-    { loc: `${SITE_ORIGIN}/tum-eczaneler`, changefreq: "daily", priority: "0.9" },
     { loc: `${SITE_ORIGIN}/blog`, changefreq: "daily", priority: "0.85" },
     { loc: `${SITE_ORIGIN}/saglik-araclari`, changefreq: "weekly", priority: "0.8" },
     { loc: `${SITE_ORIGIN}/sgk-katki-payi-hesaplayici`, changefreq: "weekly", priority: "0.8" },
@@ -1085,7 +1086,6 @@ export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
     { loc: `${SITE_ORIGIN}/ilac-etkilesim`, changefreq: "weekly", priority: "0.75" },
     { loc: `${SITE_ORIGIN}/kan-bagisi`, changefreq: "weekly", priority: "0.75" },
     { loc: `${SITE_ORIGIN}/ilk-yardim`, changefreq: "monthly", priority: "0.75" },
-    { loc: `${SITE_ORIGIN}/turkiyede-saglik`, changefreq: "weekly", priority: "0.7" },
     { loc: `${SITE_ORIGIN}/deprem`, changefreq: "hourly", priority: "0.8" },
     { loc: `${SITE_ORIGIN}/veri-kaynaklari`, changefreq: "monthly", priority: "0.6" },
     { loc: `${SITE_ORIGIN}/reklam-ver`, changefreq: "monthly", priority: "0.5" },
@@ -1130,6 +1130,17 @@ export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
         loc: `${SITE_ORIGIN}${buildLocalizedAreaPath(lang, d.citySlug, d.districtSlug)}`,
         changefreq: "hourly",
         priority: "0.88",
+      });
+    }
+  }
+
+  // 24 High-Intent Resorts, Neighborhoods & Airports in all 5 languages (120 URLs)
+  for (const lm of TOURIST_LANDMARKS) {
+    for (const lang of ALL_SEO_LANGS) {
+      entries.push({
+        loc: `${SITE_ORIGIN}${buildLandmarkPath(lang, lm.slug)}`,
+        changefreq: "hourly",
+        priority: "0.9",
       });
     }
   }

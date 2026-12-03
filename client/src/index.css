@@ -208,3 +208,42 @@ select { appearance: none; min-height: 42px; width: 100%; border: 1px solid #cfc
 
 @layer base { * { border-color: var(--border); } }
 
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  .site-header,
+  .site-footer,
+  .no-print,
+  main > section,
+  .fixed.bottom-4 {
+    display: none !important;
+  }
+  .printable-modal-overlay {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  .printable-modal-shell {
+    box-shadow: none !important;
+    border: 0 !important;
+    background: #ffffff !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+  }
+  #printable-duty-poster-sheet {
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+

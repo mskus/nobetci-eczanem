@@ -9,10 +9,8 @@ import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
 import DataSources from "./pages/DataSources";
 import Advertise from "./pages/Advertise";
-import AllPharmacies from "./pages/AllPharmacies";
 import Blog from "./pages/Blog";
 import NearestHospitals from "./pages/NearestHospitals";
-import TurkeyHealthStats from "./pages/TurkeyHealthStats";
 import HealthPortalTools from "./pages/HealthPortalTools";
 import EarthquakeTracker from "./pages/EarthquakeTracker";
 import Contact from "./pages/Contact";
@@ -59,8 +57,6 @@ function Router() {
           <Route path="/ilac-etkilesim" component={HealthPortalTools} />
           <Route path="/kan-bagisi" component={HealthPortalTools} />
           <Route path="/ilk-yardim" component={HealthPortalTools} />
-          <Route path="/turkiyede-saglik" component={TurkeyHealthStats} />
-          <Route path="/tum-eczaneler" component={AllPharmacies} />
           <Route path="/blog" component={Blog} />
           <Route path="/veri-kaynaklari" component={DataSources} />
           <Route path="/reklam-ver" component={Advertise} />

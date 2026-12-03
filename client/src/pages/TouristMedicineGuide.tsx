@@ -15,13 +15,16 @@ import {
   LANG_HOME_PATHS,
   TOURIST_CITY_NAMES,
   TOURIST_DISTRICTS,
+  TOURIST_LANDMARKS,
   TURKEY_MEDICINE_EQUIVALENTS,
+  buildLandmarkPath,
   buildLocalizedAreaPath,
   getLocalizedCityName,
   isTouristGuidePath,
   type SeoLang,
 } from "@shared/internationalSeo";
 import { ProminentLanguageBar } from "@/components/SiteLayout";
+import { ShowPharmacistBanner } from "@/components/ShowPharmacistCard";
 import { useLanguage } from "@/lib/i18n";
 
 const GUIDE_COPY: Record<
@@ -399,6 +402,11 @@ export default function TouristMedicineGuide() {
           </div>
         </div>
 
+        {/* Interactive 5-Language Show Pharmacist Card */}
+        <div className="mt-5">
+          <ShowPharmacistBanner />
+        </div>
+
         {/* Medicine Equivalent Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
           {filteredItems.map((item) => (
@@ -519,6 +527,18 @@ export default function TouristMedicineGuide() {
                 </Link>
               );
             })}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+            {TOURIST_LANDMARKS.map((lm) => (
+              <Link
+                key={lm.slug}
+                href={buildLandmarkPath(lang, lm.slug)}
+                className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-900 border border-amber-200 text-xs font-bold transition-all"
+              >
+                {lm.labels[lang] || lm.labels.en}
+              </Link>
+            ))}
           </div>
         </section>
       </section>

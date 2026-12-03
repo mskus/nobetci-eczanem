@@ -19,6 +19,11 @@ import { getQuotaSummary } from "./services/quotaService.js";
 import { getCache, setCache } from "./services/cacheService.js";
 import { TURKEY_DISTRICTS, toTurkishSlug } from "../shared/turkeyDistricts.js";
 import {
+  ALL_SEO_LANGS,
+  TOURIST_LANDMARKS,
+  buildLandmarkPath,
+} from "../shared/internationalSeo.js";
+import {
   getAdminAuth,
   updateAdminPassword,
   recordAdminLogin,
@@ -133,7 +138,6 @@ async function startServer() {
         `${SITE_ORIGIN}/ru/apteki-i-analogi-lekarstv-v-turtsii`,
         `${SITE_ORIGIN}/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya`,
         `${SITE_ORIGIN}/en-yakin-hastane`,
-        `${SITE_ORIGIN}/tum-eczaneler`,
         `${SITE_ORIGIN}/blog`,
         `${SITE_ORIGIN}/saglik-araclari`,
         ...citiesData.map((c) => `${SITE_ORIGIN}/${toTurkishSlug(c.slug || c.name)}-nobetci-eczane`),
@@ -143,6 +147,9 @@ async function startServer() {
           `${SITE_ORIGIN}/ru/${s}-dezhurnaya-apteka`,
           `${SITE_ORIGIN}/ar/${s}-saydaliya-munawaba`,
         ]),
+        ...ALL_SEO_LANGS.flatMap((lng) =>
+          TOURIST_LANDMARKS.map((lm) => `${SITE_ORIGIN}${buildLandmarkPath(lng, lm.slug)}`)
+        ),
       ];
       const result = await submitIndexNowUrls(urls);
       res.json({ success: result.ok, ...result });
@@ -600,6 +607,162 @@ async function startServer() {
       source: "Resmi Kayıt Bekleniyor",
       quota: getQuotaSummary(),
     });
+  });
+
+  // 5a. Nearest 26 on-duty pharmacies across city & district borders (strictly sorted closest-to-farthest)
+  app.get("/api/pharmacies/nearest-26", async (req, res) => {
+    const latitude = Number(req.query.latitude);
+    const longitude = Number(req.query.longitude);
+
+    if (isNaN(latitude) || isNaN(longitude)) {
+      return res.status(400).json({
+        success: false,
+        error: "Geçerli bir latitude ve longitude belirtilmelidir.",
+      });
+    }
+
+    try {
+      const {
+        TURKEY_CITY_COORDINATES,
+        calculateDistanceKm,
+        getDistrictCoordinates,
+      } = await import("../client/src/lib/turkeyGeoData.js");
+
+      // Find top 4 nearest provinces from anchor coordinate regardless of boundary
+      const closestProvinces = Object.entries(TURKEY_CITY_COORDINATES)
+        .map(([slug, coord]) => ({
+          slug,
+          distKm: calculateDistanceKm(latitude, longitude, coord.lat, coord.lng),
+        }))
+        .sort((a, b) => a.distKm - b.distKm)
+        .slice(0, 4);
+
+      const collected: any[] = [];
+      const seenKeys = new Set<string>();
+      let reportDate = new Date().toISOString().split("T")[0];
+
+      const pushNormalized = (p: any, fallbackCitySlug: string) => {
+        const key = toTurkishSlug(`${p.name || ""}-${p.phone || ""}-${p.address || ""}`);
+        if (!key || seenKeys.has(key)) return;
+        seenKeys.add(key);
+
+        let dist: number;
+        if (
+          p.hasExactLocation &&
+          p.location?.latitude &&
+          p.location?.longitude
+        ) {
+          dist = calculateDistanceKm(
+            latitude,
+            longitude,
+            Number(p.location.latitude),
+            Number(p.location.longitude)
+          );
+        } else {
+          const fallbackCoords = getDistrictCoordinates(
+            p.city?.name || fallbackCitySlug,
+            p.district?.name
+          );
+          dist = calculateDistanceKm(
+            latitude,
+            longitude,
+            fallbackCoords.lat,
+            fallbackCoords.lng
+          );
+        }
+
+        collected.push({
+          ...p,
+          distance: Number(dist.toFixed(2)),
+        });
+      };
+
+      // Fetch closest provinces sequentially (stop early once >= 45 candidates found for tight ranking)
+      for (const prov of closestProvinces) {
+        const cityMeta = citiesData.find(
+          (c: any) => toTurkishSlug(c.slug || c.name) === prov.slug
+        );
+        const cityName = cityMeta ? cityMeta.name : prov.slug;
+
+        try {
+          const chamberRes = await getOfficialChamberPharmacies(prov.slug);
+          if (chamberRes && chamberRes.pharmacies.length > 0) {
+            if (chamberRes.date) reportDate = chamberRes.date;
+            chamberRes.pharmacies.forEach((p) => pushNormalized(p, cityName));
+            if (collected.length >= 45) break;
+            continue;
+          }
+        } catch {}
+
+        try {
+          const eaData = await getEczaneAdresiDutyPharmacies({
+            city: prov.slug,
+            limit: 200,
+          });
+          const list =
+            eaData.pharmacies || eaData.data || (Array.isArray(eaData) ? eaData : []);
+          if (Array.isArray(list) && list.length > 0) {
+            if (eaData.date) reportDate = eaData.date;
+            const src = eaData.dataSource?.name
+              ? `${eaData.dataSource.name} (Resmi Liste)`
+              : "e-Devlet / TİTCK Resmi Kayıtları";
+            list.forEach((item: any, i: number) =>
+              pushNormalized(
+                mapEczaneAdresiItem(item, i, cityName, item.district, eaData.date, src),
+                cityName
+              )
+            );
+            if (collected.length >= 45) break;
+          }
+        } catch {}
+      }
+
+      // If still under 26, try EczaneAdresi GPS nearest endpoint (radius-based)
+      if (collected.length < 26) {
+        try {
+          const eaNear = await getEczaneAdresiNearestPharmacies({
+            lat: latitude,
+            lng: longitude,
+            limit: 35,
+          });
+          const list =
+            eaNear.pharmacies || eaNear.data || (Array.isArray(eaNear) ? eaNear : []);
+          if (Array.isArray(list)) {
+            list.forEach((item: any, i: number) =>
+              pushNormalized(
+                mapEczaneAdresiItem(
+                  item,
+                  i,
+                  item.city || "Yakın Konum",
+                  item.district,
+                  eaNear.date,
+                  "e-Devlet / TİTCK (GPS)"
+                ),
+                item.city || "istanbul"
+              )
+            );
+          }
+        } catch {}
+      }
+
+      collected.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
+      const top26 = collected.slice(0, 26);
+
+      return res.json({
+        success: true,
+        data: {
+          date: reportDate,
+          count: top26.length,
+          pharmacies: top26,
+        },
+        quota: getQuotaSummary(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "En yakın 26 eczane alınamadı.",
+      });
+    }
   });
 
   // 5b. Live verified Hospitals & ASMs via OpenStreetMap Overpass (12h server cache, ZERO fabricated fields)
@@ -1146,7 +1309,7 @@ async function startServer() {
     reqPath.startsWith("/@") ||
     reqPath.startsWith("/src/") ||
     reqPath.startsWith("/node_modules/") ||
-    /\.[a-zA-Z0-9]{2,6}$/.test(reqPath);
+    /\.[a-zA-Z0-9]{2,12}$/.test(reqPath);
 
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");

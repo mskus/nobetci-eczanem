@@ -206,10 +206,366 @@ export function isTouristGuidePath(pathname: string): SeoLang | null {
   return null;
 }
 
+export interface TouristLandmark {
+  slug: string;
+  citySlug: string;
+  cityTr: string;
+  districtTr: string;
+  districtSlug: string;
+  labels: Record<SeoLang, string>;
+}
+
+// 24 High-Intent Resorts, Neighborhoods & Airports in Turkey (5 languages = 120 micro-landing pages)
+export const TOURIST_LANDMARKS: TouristLandmark[] = [
+  {
+    slug: "istanbul-havalimani",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Arnavutköy",
+    districtSlug: "arnavutkoy",
+    labels: {
+      tr: "İstanbul Havalimanı (IST)",
+      en: "Istanbul Airport (IST)",
+      de: "Flughafen Istanbul (IST)",
+      ru: "Аэропорт Стамбул (IST)",
+      ar: "مطار إسطنبول (IST)",
+    },
+  },
+  {
+    slug: "sabiha-gokcen-havalimani",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Pendik",
+    districtSlug: "pendik",
+    labels: {
+      tr: "Sabiha Gökçen Havalimanı (SAW)",
+      en: "Sabiha Gokcen Airport (SAW)",
+      de: "Flughafen Sabiha Gökçen (SAW)",
+      ru: "Аэропорт Сабиха Гёкчен (SAW)",
+      ar: "مطار صبيحة كوكجن (SAW)",
+    },
+  },
+  {
+    slug: "taksim",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Beyoğlu",
+    districtSlug: "beyoglu",
+    labels: {
+      tr: "Taksim",
+      en: "Taksim Square, Istanbul",
+      de: "Taksim, Istanbul",
+      ru: "Таксим, Стамбул",
+      ar: "تقسيم، إسطنبول",
+    },
+  },
+  {
+    slug: "sultanahmet",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Fatih",
+    districtSlug: "fatih",
+    labels: {
+      tr: "Sultanahmet",
+      en: "Sultanahmet, Istanbul",
+      de: "Sultanahmet, Istanbul",
+      ru: "Султанахмет, Стамбул",
+      ar: "السلطان أحمد، إسطنبول",
+    },
+  },
+  {
+    slug: "nisantasi",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Şişli",
+    districtSlug: "sisli",
+    labels: {
+      tr: "Nişantaşı",
+      en: "Nisantasi, Istanbul",
+      de: "Nisantasi, Istanbul",
+      ru: "Нишанташи, Стамбул",
+      ar: "نيشانتاشي، إسطنبول",
+    },
+  },
+  {
+    slug: "moda-kadikoy",
+    citySlug: "istanbul",
+    cityTr: "İstanbul",
+    districtTr: "Kadıköy",
+    districtSlug: "kadikoy",
+    labels: {
+      tr: "Moda Kadıköy",
+      en: "Moda Kadikoy, Istanbul",
+      de: "Moda Kadikoy, Istanbul",
+      ru: "Мода Кадыкёй, Стамбул",
+      ar: "مودا كاديكوي، إسطنبول",
+    },
+  },
+  {
+    slug: "antalya-havalimani",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Muratpaşa",
+    districtSlug: "muratpasa",
+    labels: {
+      tr: "Antalya Havalimanı (AYT)",
+      en: "Antalya Airport (AYT)",
+      de: "Flughafen Antalya (AYT)",
+      ru: "Аэропорт Анталья (AYT)",
+      ar: "مطار أنطاليا (AYT)",
+    },
+  },
+  {
+    slug: "lara",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Muratpaşa",
+    districtSlug: "muratpasa",
+    labels: {
+      tr: "Lara, Antalya",
+      en: "Lara Beach, Antalya",
+      de: "Lara, Antalya",
+      ru: "Лара, Анталья",
+      ar: "لارا، أنطاليا",
+    },
+  },
+  {
+    slug: "belek",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Serik",
+    districtSlug: "serik",
+    labels: {
+      tr: "Belek, Antalya",
+      en: "Belek, Antalya",
+      de: "Belek, Antalya",
+      ru: "Белек, Анталья",
+      ar: "بيليك، أنطاليا",
+    },
+  },
+  {
+    slug: "side",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Manavgat",
+    districtSlug: "manavgat",
+    labels: {
+      tr: "Side, Antalya",
+      en: "Side, Antalya",
+      de: "Side, Antalya",
+      ru: "Сиде, Анталья",
+      ar: "سيدي، أنطاليا",
+    },
+  },
+  {
+    slug: "konakli",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Alanya",
+    districtSlug: "alanya",
+    labels: {
+      tr: "Konaklı, Alanya",
+      en: "Konakli, Alanya",
+      de: "Konakli, Alanya",
+      ru: "Конаклы, Аланья",
+      ar: "كوناكلي، ألانيا",
+    },
+  },
+  {
+    slug: "mahmutlar",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Alanya",
+    districtSlug: "alanya",
+    labels: {
+      tr: "Mahmutlar, Alanya",
+      en: "Mahmutlar, Alanya",
+      de: "Mahmutlar, Alanya",
+      ru: "Махмутлар, Аланья",
+      ar: "محموتلار، ألانيا",
+    },
+  },
+  {
+    slug: "kalkan",
+    citySlug: "antalya",
+    cityTr: "Antalya",
+    districtTr: "Kaş",
+    districtSlug: "kas",
+    labels: {
+      tr: "Kalkan, Kaş",
+      en: "Kalkan, Antalya",
+      de: "Kalkan, Antalya",
+      ru: "Калкан, Анталья",
+      ar: "كالكان، أنطاليا",
+    },
+  },
+  {
+    slug: "oludeniz",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Fethiye",
+    districtSlug: "fethiye",
+    labels: {
+      tr: "Ölüdeniz, Fethiye",
+      en: "Oludeniz, Fethiye",
+      de: "Ölüdeniz, Fethiye",
+      ru: "Олюдениз, Фетхие",
+      ar: "أولودينيز، فتحية",
+    },
+  },
+  {
+    slug: "gumbet-bodrum",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Bodrum",
+    districtSlug: "bodrum",
+    labels: {
+      tr: "Gümbet, Bodrum",
+      en: "Gumbet, Bodrum",
+      de: "Gümbet, Bodrum",
+      ru: "Гюмбет, Бодрум",
+      ar: "غومبيت، بودروم",
+    },
+  },
+  {
+    slug: "yalikavak",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Bodrum",
+    districtSlug: "bodrum",
+    labels: {
+      tr: "Yalıkavak, Bodrum",
+      en: "Yalikavak, Bodrum",
+      de: "Yalikavak, Bodrum",
+      ru: "Ялыкавак, Бодрум",
+      ar: "ياليكافاك، بودروم",
+    },
+  },
+  {
+    slug: "icmeler",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Marmaris",
+    districtSlug: "marmaris",
+    labels: {
+      tr: "İçmeler, Marmaris",
+      en: "Icmeler, Marmaris",
+      de: "Icmeler, Marmaris",
+      ru: "Ичмелер, Мармарис",
+      ar: "إيسميلير، مارماريس",
+    },
+  },
+  {
+    slug: "dalaman-havalimani",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Dalaman",
+    districtSlug: "dalaman",
+    labels: {
+      tr: "Dalaman Havalimanı (DLM)",
+      en: "Dalaman Airport (DLM)",
+      de: "Flughafen Dalaman (DLM)",
+      ru: "Аэропорт Даламан (DLM)",
+      ar: "مطار دالامان (DLM)",
+    },
+  },
+  {
+    slug: "bodrum-havalimani",
+    citySlug: "mugla",
+    cityTr: "Muğla",
+    districtTr: "Milas",
+    districtSlug: "milas",
+    labels: {
+      tr: "Milas-Bodrum Havalimanı (BJV)",
+      en: "Bodrum Airport (BJV)",
+      de: "Flughafen Bodrum (BJV)",
+      ru: "Аэропорт Бодрум (BJV)",
+      ar: "مطار بودروم (BJV)",
+    },
+  },
+  {
+    slug: "alacati",
+    citySlug: "izmir",
+    cityTr: "İzmir",
+    districtTr: "Çeşme",
+    districtSlug: "cesme",
+    labels: {
+      tr: "Alaçatı, Çeşme",
+      en: "Alacati, Cesme",
+      de: "Alacati, Cesme",
+      ru: "Алачаты, Чешме",
+      ar: "ألاتشاتي، تشيشمي",
+    },
+  },
+  {
+    slug: "izmir-havalimani",
+    citySlug: "izmir",
+    cityTr: "İzmir",
+    districtTr: "Gaziemir",
+    districtSlug: "gaziemir",
+    labels: {
+      tr: "İzmir Havalimanı (ADB)",
+      en: "Izmir Airport (ADB)",
+      de: "Flughafen Izmir (ADB)",
+      ru: "Аэропорт Измир (ADB)",
+      ar: "مطار إزمير (ADB)",
+    },
+  },
+  {
+    slug: "uzungol",
+    citySlug: "trabzon",
+    cityTr: "Trabzon",
+    districtTr: "Çaykara",
+    districtSlug: "caykara",
+    labels: {
+      tr: "Uzungöl, Trabzon",
+      en: "Uzungol, Trabzon",
+      de: "Uzungöl, Trabzon",
+      ru: "Узунгёль, Трабзон",
+      ar: "أوزنجول، طرابزون",
+    },
+  },
+  {
+    slug: "goreme-kapadokya",
+    citySlug: "nevsehir",
+    cityTr: "Nevşehir",
+    districtTr: "Merkez",
+    districtSlug: "merkez",
+    labels: {
+      tr: "Göreme, Kapadokya",
+      en: "Goreme, Cappadocia",
+      de: "Göreme, Kappadokien",
+      ru: "Гёреме, Каппадокия",
+      ar: "غوريم، كابادوكيا",
+    },
+  },
+  {
+    slug: "uludag",
+    citySlug: "bursa",
+    cityTr: "Bursa",
+    districtTr: "Osmangazi",
+    districtSlug: "osmangazi",
+    labels: {
+      tr: "Uludağ, Bursa",
+      en: "Uludag, Bursa",
+      de: "Uludag, Bursa",
+      ru: "Улудаг, Бурса",
+      ar: "أولوداغ، بورصة",
+    },
+  },
+];
+
+export function buildLandmarkPath(lang: SeoLang, landmarkSlug: string): string {
+  const suffix = LANG_AREA_SUFFIX[lang];
+  const prefix = lang === "tr" ? "" : `/${lang}`;
+  return `${prefix}/${landmarkSlug}-${suffix}`;
+}
+
 export interface ParsedLocalizedArea {
   lang: SeoLang;
   city: { name: string; slug: string };
   district?: { name: string; slug: string };
+  landmark?: TouristLandmark;
 }
 
 export function parseLocalizedAreaPath(
@@ -230,12 +586,21 @@ export function parseLocalizedAreaPath(
 
   const suffix = `-${LANG_AREA_SUFFIX[lang]}`;
 
-  // Pattern A: /<citySlug>-<suffix> or /<lang>/<citySlug>-<suffix>
+  // Pattern A: /<citySlug>-<suffix> OR /<landmarkSlug>-<suffix>
   if (rest.length === 1 && rest[0].endsWith(suffix)) {
-    const rawCitySlug = rest[0].slice(0, -suffix.length);
-    const matchedCity = citiesData.find((c) => toTurkishSlug(c.slug || c.name) === rawCitySlug);
+    const rawSlug = rest[0].slice(0, -suffix.length);
+    const matchedCity = citiesData.find((c) => toTurkishSlug(c.slug || c.name) === rawSlug);
     if (matchedCity) {
       return { lang, city: { name: matchedCity.name, slug: toTurkishSlug(matchedCity.slug || matchedCity.name) } };
+    }
+    const matchedLandmark = TOURIST_LANDMARKS.find((l) => l.slug === rawSlug);
+    if (matchedLandmark) {
+      return {
+        lang,
+        city: { name: matchedLandmark.cityTr, slug: matchedLandmark.citySlug },
+        district: { name: matchedLandmark.districtTr, slug: matchedLandmark.districtSlug },
+        landmark: matchedLandmark,
+      };
     }
     return null;
   }
