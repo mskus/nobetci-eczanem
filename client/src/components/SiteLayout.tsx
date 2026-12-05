@@ -18,8 +18,12 @@ import {
   ShieldAlert,
   Calculator,
   Wind,
+  ExternalLink,
+  FileDown,
 } from "lucide-react";
 import { useAdSense } from "@/lib/adsenseService";
+import { useMobileDownloads, type DownloadActionItem } from "@/lib/mobileDownloadService";
+import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { SUPPORTED_LANGUAGES, useLanguage } from "@/lib/i18n";
 import { OfflineIndicator, PWAInstallButton } from "@/components/PWAInstallControls";
 
@@ -467,25 +471,102 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
   );
 }
 
+export function TopBannerAd() {
+  const adConfig = useAdSense();
+  const isAdSenseActive =
+    adConfig.adsenseEnabled &&
+    Boolean(adConfig.publisherId) &&
+    adConfig.slots.topBanner.enabled &&
+    Boolean(adConfig.slots.topBanner.slotId);
+
+  if (!isAdSenseActive) return null;
+
+  return (
+    <div className="container max-w-6xl mx-auto px-3 pt-2" aria-label="Üst reklam alanı">
+      <div className="rounded-xl overflow-hidden bg-white/80 border border-slate-200/80 p-1">
+        <AdSenseUnit
+          publisherId={adConfig.publisherId}
+          slotId={adConfig.slots.topBanner.slotId}
+          format="horizontal"
+          minHeight={90}
+        />
+      </div>
+    </div>
+  );
+}
+
+function DownloadActionAnchor({
+  item,
+  compact = false,
+}: {
+  item: DownloadActionItem;
+  compact?: boolean;
+}) {
+  const baseClass = compact
+    ? "w-full bg-red-600 hover:bg-red-700 text-white font-black text-[11px] py-2 px-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all"
+    : "bg-red-600 hover:bg-red-700 text-white font-black text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all";
+
+  if (item.isFile) {
+    return (
+      <a
+        href={item.href}
+        download={item.fileName || true}
+        className={baseClass}
+      >
+        <FileDown size={compact ? 13 : 15} className="shrink-0" />
+        <span className="truncate">{item.label}</span>
+        {!compact && item.sublabel && (
+          <span className="text-[10px] font-bold bg-black/25 px-1.5 py-0.5 rounded shrink-0">
+            {item.sublabel}
+          </span>
+        )}
+      </a>
+    );
+  }
+
+  return (
+    <a
+      href={item.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={baseClass}
+    >
+      <ExternalLink size={compact ? 13 : 14} className="shrink-0" />
+      <span className="truncate">{item.label}</span>
+      {!compact && item.sublabel && (
+        <span className="text-[10px] font-bold bg-black/25 px-1.5 py-0.5 rounded shrink-0">
+          {item.sublabel}
+        </span>
+      )}
+    </a>
+  );
+}
+
 export function AdRail({ side }: { side: "left" | "right" }) {
   const adConfig = useAdSense();
-  const isAdSenseActive = adConfig.adsenseEnabled && adConfig.publisherId && adConfig.slots.sidebarRail.enabled;
+  const { data: mobileData, items: downloadItems } = useMobileDownloads();
+  const isAdSenseActive =
+    adConfig.adsenseEnabled &&
+    Boolean(adConfig.publisherId) &&
+    adConfig.slots.sidebarRail.enabled &&
+    Boolean(adConfig.slots.sidebarRail.slotId);
 
   return (
     <aside
       className={`hidden 2xl:flex flex-col justify-between fixed top-24 ${
         side === "left" ? "left-4" : "right-4"
       } w-52 bg-gradient-to-b from-gray-900 via-gray-900 to-black text-white p-4 rounded-2xl border border-gray-700 shadow-2xl z-20`}
-      aria-label={`${side === "left" ? "Sol" : "Sağ"} reklam ve tanıtım alanı`}
+      aria-label={`${side === "left" ? "Sol" : "Sağ"} reklam ve mobil uygulama alanı`}
       style={{ minHeight: "560px" }}
     >
-      {isAdSenseActive && adConfig.slots.sidebarRail.slotId ? (
+      {isAdSenseActive ? (
         <div className="w-full flex-1 flex flex-col justify-center items-center overflow-hidden">
-          <ins
-            className="adsbygoogle"
-            style={{ display: "inline-block", width: "160px", height: "600px" }}
-            data-ad-client={adConfig.publisherId}
-            data-ad-slot={adConfig.slots.sidebarRail.slotId}
+          <AdSenseUnit
+            publisherId={adConfig.publisherId}
+            slotId={adConfig.slots.sidebarRail.slotId}
+            format="vertical"
+            fullWidthResponsive={false}
+            minHeight={540}
           />
         </div>
       ) : (
@@ -495,9 +576,15 @@ export function AdRail({ side }: { side: "left" | "right" }) {
               <span className="text-[10px] font-black uppercase tracking-widest text-red-400 bg-red-950/80 px-2 py-0.5 rounded border border-red-800">
                 MOBİL UYGULAMA
               </span>
-              <span className="text-[10px] font-bold text-gray-400 flex items-center gap-0.5">
-                <Star size={11} className="text-yellow-400 fill-yellow-400" /> 4.9
-              </span>
+              {mobileData.latestVersion ? (
+                <span className="text-[10px] font-mono font-bold text-emerald-400">
+                  v{mobileData.latestVersion}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold text-gray-400 flex items-center gap-0.5">
+                  <Star size={11} className="text-yellow-400 fill-yellow-400" /> 4.9
+                </span>
+              )}
             </div>
 
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-red-500 to-red-700 flex items-center justify-center text-white font-black shadow-lg mx-auto mb-3">
@@ -505,10 +592,10 @@ export function AdRail({ side }: { side: "left" | "right" }) {
             </div>
 
             <h3 className="text-center font-black text-base leading-tight text-white mb-1">
-              Nöbetçi Eczanem
+              {mobileData.appName || "Nöbetçi Eczanem"}
             </h3>
             <p className="text-center text-[11px] text-gray-300 font-semibold mb-3">
-              iOS & Android Cebinizde!
+              iOS &amp; Android Cebinizde!
             </p>
 
             <div className="p-2.5 bg-gray-800/90 rounded-xl border border-gray-700 space-y-1.5 text-[11px] text-gray-200 mb-3">
@@ -516,23 +603,37 @@ export function AdRail({ side }: { side: "left" | "right" }) {
                 <ShieldCheck size={13} className="shrink-0" /> Canlı GPS Rota Tarifi
               </div>
               <div className="flex items-center gap-1.5 text-red-300 font-bold">
-                <Sparkles size={13} className="shrink-0" /> 7/24 Acil Nöbet Bildirimi
+                <Sparkles size={13} className="shrink-0" /> 7/24 Acil Nöbet Listesi
               </div>
               <div className="flex items-center gap-1.5 text-blue-300 font-bold">
-                <Plus size={13} className="shrink-0" /> Hastane & ASM Rehberi
+                <Plus size={13} className="shrink-0" /> Hastane &amp; İlaç Rehberi
               </div>
             </div>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-gray-800 text-center">
-            <Link
-              href="/reklam-ver"
-              className="w-full bg-red-600 hover:bg-red-700 text-white font-black text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-all block"
-            >
-              <Download size={14} />
-              <span>ÜCRETSİZ İNDİR</span>
-            </Link>
-            <span className="text-[10px] text-gray-400 block">App Store & Google Play</span>
+            {downloadItems.length > 0 ? (
+              <>
+                {downloadItems.slice(0, 2).map((item) => (
+                  <DownloadActionAnchor key={item.id} item={item} compact />
+                ))}
+                {downloadItems.length > 2 && (
+                  <a
+                    href="#mobil-uygulama-indir"
+                    className="block text-[10px] font-bold text-emerald-400 hover:underline pt-0.5"
+                  >
+                    +{downloadItems.length - 2} diğer indirme seçeneği
+                  </a>
+                )}
+              </>
+            ) : (
+              <div className="flex justify-center">
+                <PWAInstallButton />
+              </div>
+            )}
+            <span className="text-[10px] text-gray-400 block">
+              {downloadItems.length > 0 ? "Doğrudan & Ücretsiz İndirme" : "Ana Ekrana Ücretsiz Kur"}
+            </span>
           </div>
         </>
       )}
@@ -542,46 +643,85 @@ export function AdRail({ side }: { side: "left" | "right" }) {
 
 export function MobileAd() {
   const adConfig = useAdSense();
-  const isAdSenseActive = adConfig.adsenseEnabled && adConfig.publisherId && adConfig.slots.mobileSticky.enabled;
+  const { data: mobileData, items: downloadItems } = useMobileDownloads();
+  const isAdSenseActive =
+    adConfig.adsenseEnabled &&
+    Boolean(adConfig.publisherId) &&
+    adConfig.slots.mobileSticky.enabled &&
+    Boolean(adConfig.slots.mobileSticky.slotId);
+
+  const shouldShowMobileDownloads =
+    downloadItems.length > 0 || mobileData.showDownloadBanner || !isAdSenseActive;
 
   return (
-    <div className="container px-4 my-3" aria-label="Mobil reklam ve tanıtım alanı">
-      {isAdSenseActive && adConfig.slots.mobileSticky.slotId ? (
-        <div className="w-full text-center overflow-hidden">
-          <ins
-            className="adsbygoogle"
-            style={{ display: "inline-block", width: "320px", height: "100px" }}
-            data-ad-client={adConfig.publisherId}
-            data-ad-slot={adConfig.slots.mobileSticky.slotId}
+    <div className="container max-w-6xl mx-auto px-4 my-3 space-y-3">
+      {/* 1. Gerçek Google AdSense Mobil Banner Slotu (Yönetici Panelinden Aktifse) */}
+      {isAdSenseActive && (
+        <div className="w-full rounded-xl overflow-hidden bg-white border border-slate-200 p-1" aria-label="Mobil reklam alanı">
+          <AdSenseUnit
+            publisherId={adConfig.publisherId}
+            slotId={adConfig.slots.mobileSticky.slotId}
+            format="horizontal"
+            minHeight={100}
           />
         </div>
-      ) : (
-        <div className="bg-gradient-to-r from-gray-900 via-gray-800 to-black text-white p-3.5 sm:p-4 rounded-2xl border border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-600 flex items-center justify-center text-white font-bold shrink-0">
-              <Smartphone size={20} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <strong className="text-sm font-black text-white">Nöbetçi Eczanem Mobil</strong>
-                <span className="text-[10px] font-bold bg-red-900/80 text-red-200 px-1.5 py-0.2 rounded border border-red-700">
-                  ÜCRETSİZ
-                </span>
+      )}
+
+      {/* 2. Gerçek Nöbetçi Eczanem Mobil İndirme Alanı (Admin Panel Link & Dosyalarına Bağlı) */}
+      {shouldShowMobileDownloads && (
+        <section
+          id="mobil-uygulama-indir"
+          aria-label="Nöbetçi Eczanem Mobil İndirme Alanı"
+          className="bg-gradient-to-r from-gray-900 via-gray-800 to-black text-white p-4 rounded-2xl border border-gray-800 shadow-md space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-red-600 flex items-center justify-center text-white font-bold shrink-0 shadow-sm">
+                <Smartphone size={21} />
               </div>
-              <p className="text-xs text-gray-300">
-                7/24 Acil nöbetçi eczaneler, en yakın hastaneler ve sesli navigasyon cebinizde!
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <strong className="text-sm sm:text-base font-black text-white">
+                    {mobileData.appName || "Nöbetçi Eczanem Mobil"}
+                  </strong>
+                  <span className="text-[10px] font-black bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/40">
+                    ÜCRETSİZ İNDİR
+                  </span>
+                  {mobileData.latestVersion && (
+                    <span className="text-[10px] font-mono font-bold text-gray-300 bg-white/10 px-1.5 py-0.5 rounded">
+                      v{mobileData.latestVersion}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-300 mt-0.5">
+                  {mobileData.releaseNotes
+                    ? mobileData.releaseNotes
+                    : "7/24 nöbetçi eczaneler, en yakın hastaneler ve ilaç rehberi telefonunuzda."}
+                </p>
+              </div>
             </div>
+
+            {downloadItems.length === 1 && (
+              <div className="w-full sm:w-auto shrink-0">
+                <DownloadActionAnchor item={downloadItems[0]} />
+              </div>
+            )}
+
+            {downloadItems.length === 0 && (
+              <div className="w-full sm:w-auto shrink-0 flex justify-center sm:justify-end">
+                <PWAInstallButton />
+              </div>
+            )}
           </div>
 
-          <Link
-            href="/reklam-ver"
-            className="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white font-black text-xs py-2 px-4 rounded-xl flex items-center justify-center gap-1.5 shrink-0"
-          >
-            <Download size={14} />
-            <span>Uygulamayı İndir</span>
-          </Link>
-        </div>
+          {downloadItems.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+              {downloadItems.map((item) => (
+                <DownloadActionAnchor key={item.id} item={item} />
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

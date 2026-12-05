@@ -18,6 +18,7 @@ import {
 } from "../../shared/internationalSeo.js";
 import { getOfficialChamberPharmacies } from "./officialChambersApi.js";
 import { getEczaneAdresiDutyPharmacies } from "./eczaneAdresiApi.js";
+import { buildAdSenseSsrHeadMarkup } from "./adminService.js";
 
 export const SITE_ORIGIN = "https://nobetcieczane.life";
 export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-nobetci-eczanem.jpg`;
@@ -536,6 +537,12 @@ function replaceMetaTags(
       /<!--\s*SSR_JSONLD_START\s*-->[\s\S]*?<!--\s*SSR_JSONLD_END\s*-->/,
       `<!-- SSR_JSONLD_START -->\n    ${jsonLdBlock}\n    <!-- SSR_JSONLD_END -->`
     );
+  }
+
+  // Inject live Google AdSense verification meta + script + safe verification meta tags in SSR <head>
+  const adsenseHead = buildAdSenseSsrHeadMarkup();
+  if (adsenseHead) {
+    out = out.replace(/<\/head>/i, `    ${adsenseHead}\n  </head>`);
   }
 
   if (out.includes("<!-- SSR_BODY -->")) {

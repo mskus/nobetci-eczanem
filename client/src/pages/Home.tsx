@@ -30,7 +30,9 @@ import {
   Printer,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AdRail, MobileAd, ProminentLanguageBar } from "@/components/SiteLayout";
+import { AdRail, MobileAd, ProminentLanguageBar, TopBannerAd } from "@/components/SiteLayout";
+import { AdSenseUnit } from "@/components/AdSenseUnit";
+import { useAdSense } from "@/lib/adsenseService";
 import { RealLeafletMap } from "@/components/RealLeafletMap";
 import { ShowPharmacistBanner } from "@/components/ShowPharmacistCard";
 import { PrintableDutyPosterModal } from "@/components/PrintableDutyPosterModal";
@@ -141,6 +143,29 @@ function FormattedAddress({
 }
 
 function InlineListAd({ index }: { index: number }) {
+  const adConfig = useAdSense();
+  const isInlineAdSenseActive =
+    adConfig.adsenseEnabled &&
+    Boolean(adConfig.publisherId) &&
+    adConfig.slots.inlineList.enabled &&
+    Boolean(adConfig.slots.inlineList.slotId);
+
+  if (isInlineAdSenseActive) {
+    return (
+      <div
+        className="h-full flex flex-col justify-center items-center p-3 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+        aria-label="Liste içi reklam alanı"
+      >
+        <AdSenseUnit
+          publisherId={adConfig.publisherId}
+          slotId={adConfig.slots.inlineList.slotId}
+          format="rectangle"
+          minHeight={240}
+        />
+      </div>
+    );
+  }
+
   const adContents = [
     {
       title: "En Yakın 7/24 Acil Hastane & ASM",
@@ -783,6 +808,7 @@ export default function Home() {
 
   return (
     <main>
+      <TopBannerAd />
       <section className="hero-section py-1.5 sm:py-3">
         <AdRail side="left" />
         <div className="hero-content container px-2 sm:px-4">

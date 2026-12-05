@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Route, Switch, Router as WouterRouter } from "wouter";
+import { Route, Switch, Router as WouterRouter, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./lib/i18n";
+import { trackPageView } from "./lib/analyticsTracker";
 import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
 import DataSources from "./pages/DataSources";
@@ -18,6 +19,14 @@ import AdminPanel from "./pages/AdminPanel";
 import TouristMedicineGuide from "./pages/TouristMedicineGuide";
 import NotFound from "./pages/NotFound";
 
+function RouteAnalyticsListener() {
+  const [location] = useLocation();
+  useEffect(() => {
+    trackPageView(location);
+  }, [location]);
+  return null;
+}
+
 function Router() {
   // Backward compatibility: redirect legacy /#/path bookmarks cleanly to /path
   useEffect(() => {
@@ -30,6 +39,7 @@ function Router() {
 
   return (
     <WouterRouter>
+      <RouteAnalyticsListener />
       <SiteLayout>
         <Switch>
           {/* Multilingual Clean Homepages */}

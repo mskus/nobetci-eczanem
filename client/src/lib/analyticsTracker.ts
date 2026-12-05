@@ -1,5 +1,4 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-const LOCAL_ANALYTICS_KEY = "nobetci_eczanem_local_analytics_v1";
 
 export interface ClientTrackEvent {
   sessionId: string;
@@ -49,9 +48,10 @@ function getOS(): string {
 }
 
 let activeSessionId = "";
-let sessionStartTime = Date.now();
+const sessionStartTime = Date.now();
 let lastTrackedCity = "";
 let lastTrackedDistrict = "";
+let initialized = false;
 
 export function getSessionId(): string {
   if (activeSessionId) return activeSessionId;
@@ -76,8 +76,13 @@ export function updateTrackedLocation(city?: string, district?: string) {
 export function trackPageView(pagePath?: string) {
   if (typeof window === "undefined") return;
 
+  const page = pagePath || window.location.pathname || "/";
+  // Do not pollute visitor stats with admin panel visits
+  if (page.startsWith("/yonetim-kapisi") || page.startsWith("/admin")) {
+    return;
+  }
+
   const sessionId = getSessionId();
-  const page = pagePath || window.location.hash.replace("#", "") || "/";
   const durationSeconds = Math.max(1, Math.round((Date.now() - sessionStartTime) / 1000));
 
   const payload: ClientTrackEvent = {
@@ -92,31 +97,28 @@ export function trackPageView(pagePath?: string) {
     timestamp: new Date().toISOString(),
   };
 
-  // 1. Save locally for offline / static / admin backup
-  try {
-    const raw = localStorage.getItem(LOCAL_ANALYTICS_KEY);
-    const list: ClientTrackEvent[] = raw ? JSON.parse(raw) : [];
-    list.unshift(payload);
-    localStorage.setItem(LOCAL_ANALYTICS_KEY, JSON.stringify(list.slice(0, 500)));
-  } catch {}
-
-  // 2. Send to backend server
   try {
     fetch(`${API_BASE_URL}/api/analytics/track`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      keepalive: true,
     }).catch(() => {});
-  } catch {}
+  } catch {
+    // ignore network telemetry error
+  }
 }
 
 export function initAnalyticsTracking() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || initialized) return;
+  initialized = true;
   getSessionId();
   trackPageView();
 
-  // Periodic heartbeat every 45s to track duration accurately
+  // Periodic heartbeat every 45s to track real active duration accurately
   setInterval(() => {
-    trackPageView();
+    if (document.visibilityState === "visible") {
+      trackPageView();
+    }
   }, 45000);
 }

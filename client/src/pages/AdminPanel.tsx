@@ -30,8 +30,10 @@ import {
   ShieldCheck,
   Plus,
 } from "lucide-react";
+import { Link } from "wouter";
 import { toast } from "sonner";
 import { AdSenseConfigClient, getAdSenseConfigClient, saveAdSenseConfigClient } from "@/lib/adsenseService";
+import { refreshMobileDownloads } from "@/lib/mobileDownloadService";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -184,6 +186,19 @@ export default function AdminPanel() {
   // AdSense State
   const [adConfig, setAdConfig] = useState<AdSenseConfigClient>(getAdSenseConfigClient());
   const [savingAdConfig, setSavingAdConfig] = useState(false);
+  const [adVerifyLoading, setAdVerifyLoading] = useState(false);
+  const [adVerify, setAdVerify] = useState<{
+    publisherId: string;
+    validPublisherId: boolean;
+    adsenseEnabled: boolean;
+    autoAdsEnabled: boolean;
+    ssrMetaTagReady: boolean;
+    ssrScriptTagReady: boolean;
+    adsTxtReady: boolean;
+    adsTxtPreview: string;
+    extraVerificationMetas: Array<{ name: string; content: string }>;
+    activeSlots: string[];
+  } | null>(null);
 
   // Mobile App Distribution State
   const [mobileConfig, setMobileConfig] = useState<MobileAppDistributionConfig>(EMPTY_MOBILE_CONFIG);
@@ -409,6 +424,41 @@ export default function AdminPanel() {
     setAdConfig(getAdSenseConfigClient());
   }, []);
 
+  // Fetch AdSense Verification Status
+  const loadAdSenseVerify = useCallback(async () => {
+    if (!authToken) return;
+    setAdVerifyLoading(true);
+    try {
+      const res = await adminFetch("/api/admin/adsense/verify");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setAdVerify(json.data);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setAdVerifyLoading(false);
+    }
+  }, [authToken, adminFetch]);
+
+  // Reset stored analytics sessions
+  const handleClearAnalytics = async () => {
+    try {
+      const res = await adminFetch("/api/admin/analytics", { method: "DELETE" });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setAnalytics(json.data);
+          toast.info("İstatistik kayıtları sıfırlandı.");
+        }
+      }
+    } catch {
+      toast.error("Kayıtlar sıfırlanamadı.");
+    }
+  };
+
   // Fetch Mobile App Distribution Config
   const loadMobileConfig = useCallback(async () => {
     if (!authToken) return;
@@ -433,9 +483,10 @@ export default function AdminPanel() {
       loadAnalytics();
       loadMessages();
       loadAdSense();
+      loadAdSenseVerify();
       loadMobileConfig();
     }
-  }, [isAuthenticated, loadAnalytics, loadMessages, loadAdSense, loadMobileConfig]);
+  }, [isAuthenticated, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadMobileConfig]);
 
   // Save AdSense Settings
   const handleSaveAdSense = async (e: React.FormEvent) => {
@@ -447,13 +498,17 @@ export default function AdminPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(adConfig),
       });
-      if (res.ok) {
-        saveAdSenseConfigClient(adConfig);
-        toast.success("AdSense ve Reklam Ayarları Kaydedildi!", {
-          description: "Yeni ayarlar tüm sayfalarda anında devreye alındı.",
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success && json.data) {
+        setAdConfig(json.data);
+        saveAdSenseConfigClient(json.data);
+        await loadAdSenseVerify();
+        toast.success("AdSense ve Doğrulama Ayarları Kaydedildi!", {
+          description: json.data.publisherId
+            ? `${json.data.publisherId} için SSR <head> doğrulama etiketi ve /ads.txt anında yayına alındı.`
+            : "Ayarlar sunucuda güncellendi.",
         });
       } else {
-        const json = await res.json().catch(() => ({}));
         toast.error(json.error || "AdSense ayarları kaydedilemedi.");
       }
     } catch {
@@ -484,8 +539,9 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        refreshMobileDownloads();
         toast.success("Nöbetçi Eczanem Mobil bilgileri kaydedildi!", {
-          description: "Mobil uygulama senkronizasyon sürümü otomatik güncellendi.",
+          description: "Ana sayfadaki indirme alanı ve mobil uygulama senkronizasyonu güncellendi.",
         });
       } else {
         toast.error(json.error || "Mobil ayarlar kaydedilemedi.");
@@ -519,10 +575,11 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        refreshMobileDownloads();
         setNewLinkTitle("");
         setNewLinkUrl("");
         setNewLinkDesc("");
-        toast.success("Mobil link eklendi ve canlı senkronize edildi!");
+        toast.success("Mobil link eklendi ve ana sayfada yayınlandı!");
       } else {
         toast.error(json.error || "Link eklenemedi.");
       }
@@ -542,6 +599,7 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        refreshMobileDownloads();
         toast.info("Mobil link silindi.");
       } else {
         toast.error(json.error || "Link silinemedi.");
@@ -578,11 +636,12 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        refreshMobileDownloads();
         setSelectedFile(null);
         setUploadVersion("");
         setUploadNotes("");
         if (fileInputRef.current) fileInputRef.current.value = "";
-        toast.success("Dosya yüklendi ve indirme bağlantısı oluşturuldu!");
+        toast.success("Dosya yüklendi ve ana sayfada indirmeye açıldı!");
       } else {
         toast.error(json.error || "Dosya yüklenemedi.");
       }
@@ -602,6 +661,7 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        refreshMobileDownloads();
         toast.info("Dosya sunucudan silindi.");
       } else {
         toast.error(json.error || "Dosya silinemedi.");
@@ -878,6 +938,7 @@ export default function AdminPanel() {
                 loadAnalytics();
                 loadMessages();
                 loadAdSense();
+                loadAdSenseVerify();
                 loadMobileConfig();
                 toast.success("Veriler yenilendi.");
               }}
@@ -1095,15 +1156,13 @@ export default function AdminPanel() {
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-rose-900">
                       %
-                      {analytics?.devices
-                        ? Math.round(
-                            (analytics.devices.mobile /
-                              (analytics.devices.mobile + analytics.devices.desktop + analytics.devices.tablet || 1)) *
-                              100
-                          )
-                        : 84}
+                      {(() => {
+                        const d = analytics?.devices;
+                        const total = d ? d.mobile + d.desktop + d.tablet : 0;
+                        return total > 0 ? Math.round((d!.mobile / total) * 100) : 0;
+                      })()}
                     </div>
-                    <p className="text-[11px] text-rose-700 font-medium mt-1">Mobil öncelikli ziyaretçi</p>
+                    <p className="text-[11px] text-rose-700 font-medium mt-1">Gerçek cihaz oranı</p>
                   </div>
                 </div>
 
@@ -1121,7 +1180,7 @@ export default function AdminPanel() {
                     </div>
 
                     <div className="space-y-2.5">
-                      {analytics?.cities &&
+                      {analytics?.cities && Object.keys(analytics.cities).length > 0 ? (
                         Object.entries(analytics.cities)
                           .sort((a, b) => b[1] - a[1])
                           .slice(0, 8)
@@ -1147,7 +1206,12 @@ export default function AdminPanel() {
                                 </div>
                               </div>
                             );
-                          })}
+                          })
+                      ) : (
+                        <div className="py-6 text-center text-xs text-slate-400">
+                          Henüz kaydedilmiş şehir ziyareti bulunmuyor.
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1159,7 +1223,7 @@ export default function AdminPanel() {
                           Günlük Ziyaretçi &amp; Sayfa Raporu
                         </h3>
                       </div>
-                      <span className="text-xs text-slate-400 font-bold">Son 7 Gün</span>
+                      <span className="text-xs text-slate-400 font-bold">Son 7 Gün (Gerçek Veri)</span>
                     </div>
 
                     <div className="space-y-3">
@@ -1183,14 +1247,23 @@ export default function AdminPanel() {
 
                 {/* Son Ziyaretçi Oturumları */}
                 <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-                  <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                  <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-black text-slate-900 text-base">Son Kullanıcı Oturumları &amp; Geçirilen Süre</h3>
-                      <p className="text-xs text-slate-500">Sayfa ziyaretleri ve aktif kalış süreleri</p>
+                      <p className="text-xs text-slate-500">Yalnızca gerçek ziyaretçi oturumları kaydedilir (sahte veri yok)</p>
                     </div>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
-                      Gerçek Zamanlı Kayıt
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                        Gerçek Zamanlı Kayıt
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearAnalytics}
+                        className="text-xs font-bold px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer transition-colors"
+                      >
+                        Kayıtları Sıfırla
+                      </button>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -1268,16 +1341,25 @@ export default function AdminPanel() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopyText(`${window.location.origin}/api/mobile/v1/downloads`, "Mobil API bağlantısı")
-                }
-                className="shrink-0 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Copy size={14} />
-                <span>API Linkini Kopyala</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <Link
+                  href="/"
+                  className="px-3.5 py-2 rounded-xl bg-white text-red-700 hover:bg-red-50 text-xs font-black flex items-center gap-1.5 transition-colors shadow-xs"
+                >
+                  <ExternalLink size={14} />
+                  <span>Ana Sayfada Gör</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyText(`${window.location.origin}/api/mobile/v1/downloads`, "Mobil API bağlantısı")
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Copy size={14} />
+                  <span>API Linkini Kopyala</span>
+                </button>
+              </div>
             </div>
 
             {mobileLoading && !mobileConfig.updatedAt ? (
@@ -1757,16 +1839,107 @@ export default function AdminPanel() {
         {/* 4. SEKME: GOOGLE ADSENSE VE REKLAM YÖNETİMİ */}
         {activeTab === "adsense" && (
           <form onSubmit={handleSaveAdSense} className="space-y-6">
+            {/* Canlı Google AdSense Site Doğrulama Kontrol Kartı */}
+            <div className="p-5 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-400 flex items-center justify-center shrink-0">
+                    <ShieldCheck size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-sm sm:text-base text-white">
+                      Google AdSense Site Doğrulama Durumu (Sunucu Taraflı)
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      Yayıncı kimliğinizi kaydettiğiniz anda sunucu tüm sayfaların <code>&lt;head&gt;</code> kısmına doğrulama kodunu ve <code>/ads.txt</code> dosyasını otomatik yerleştirir.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href="/ads.txt"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-600"
+                  >
+                    <ExternalLink size={13} />
+                    <span>/ads.txt Aç</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={loadAdSenseVerify}
+                    disabled={adVerifyLoading}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw size={13} className={adVerifyLoading ? "animate-spin" : ""} />
+                    <span>Doğrulamayı Test Et</span>
+                  </button>
+                </div>
+              </div>
+
+              {adVerify && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      adVerify.validPublisherId
+                        ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-200"
+                        : "bg-amber-950/60 border-amber-500/40 text-amber-200"
+                    }`}
+                  >
+                    <div className="font-black">1. Yayıncı Kimliği</div>
+                    <div className="font-mono text-[11px] mt-0.5">
+                      {adVerify.validPublisherId ? `${adVerify.publisherId} ✓` : "Henüz girilmedi"}
+                    </div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      adVerify.ssrMetaTagReady
+                        ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-200"
+                        : "bg-amber-950/60 border-amber-500/40 text-amber-200"
+                    }`}
+                  >
+                    <div className="font-black">2. SSR Meta Etiketi</div>
+                    <div className="text-[11px] mt-0.5">
+                      {adVerify.ssrMetaTagReady ? "google-adsense-account aktif ✓" : "Publisher ID bekleniyor"}
+                    </div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      adVerify.ssrScriptTagReady
+                        ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-200"
+                        : "bg-amber-950/60 border-amber-500/40 text-amber-200"
+                    }`}
+                  >
+                    <div className="font-black">3. SSR AdSense Script</div>
+                    <div className="text-[11px] mt-0.5">
+                      {adVerify.ssrScriptTagReady ? "adsbygoogle.js <head> içinde ✓" : "Publisher ID bekleniyor"}
+                    </div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      adVerify.adsTxtReady
+                        ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-200"
+                        : "bg-amber-950/60 border-amber-500/40 text-amber-200"
+                    }`}
+                  >
+                    <div className="font-black">4. Canlı /ads.txt</div>
+                    <div className="text-[11px] mt-0.5 truncate">
+                      {adVerify.adsTxtReady ? adVerify.adsTxtPreview.split("\n")[0] : "Henüz oluşturulmadı"}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <h3 className="font-black text-slate-900 text-lg">Google AdSense Yapılandırması</h3>
                   <p className="text-xs text-slate-500">
-                    Google AdSense yayıncı kimliğinizi girin, otomatik veya manuel reklam birimlerini açıp kapatın.
+                    Yayıncı kimliğinizi veya Google&apos;ın verdiği AdSense kodunu yapıştırın; doğrulama ve reklam alanları otomatik çalışır.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold text-slate-700">AdSense Yayını:</label>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setAdConfig({ ...adConfig, adsenseEnabled: !adConfig.adsenseEnabled })}
@@ -1774,7 +1947,16 @@ export default function AdminPanel() {
                       adConfig.adsenseEnabled ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
                     }`}
                   >
-                    {adConfig.adsenseEnabled ? "AKTİF" : "KAPALI"}
+                    Reklam Gösterimi: {adConfig.adsenseEnabled ? "AKTİF" : "KAPALI"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdConfig({ ...adConfig, autoAdsEnabled: !adConfig.autoAdsEnabled })}
+                    className={`px-3 py-1.5 rounded-xl font-black text-xs transition-colors cursor-pointer ${
+                      adConfig.autoAdsEnabled ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    Otomatik Reklamlar: {adConfig.autoAdsEnabled ? "AÇIK" : "KAPALI"}
                   </button>
                 </div>
               </div>
@@ -1787,20 +1969,22 @@ export default function AdminPanel() {
                   type="text"
                   value={adConfig.publisherId}
                   onChange={(e) => setAdConfig({ ...adConfig, publisherId: e.target.value })}
-                  placeholder="ca-pub-1234567890123456"
+                  placeholder="ca-pub-1234567890123456 (veya Google script kodunu yapıştırabilirsiniz)"
                   className="w-full px-3.5 py-2.5 text-sm font-mono font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-red-600 bg-slate-50 focus:bg-white"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">
-                  AdSense hesabınızdaki <code>ca-pub-XXXXXXXXXXXXXXXX</code> formatındaki kimlik.
+                <p className="text-[11px] text-slate-500 mt-1">
+                  <code>ca-pub-XXXXXXXXXXXXXXXX</code> veya <code>pub-XXXXXXXXXXXXXXXX</code> girmeniz yeterlidir. Google doğrulama botları hem <code>&lt;head&gt;</code> hem de <code>/ads.txt</code> üzerinden sitenizi anında doğrular.
                 </p>
               </div>
 
               <div>
-                <h4 className="text-sm font-black text-slate-900 mb-3">Reklam Alanları &amp; Slot ID Yönetimi</h4>
+                <h4 className="text-sm font-black text-slate-900 mb-3">
+                  Manuel Reklam Alanları &amp; Slot ID Yönetimi (4 Canlı Konum)
+                </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">1. Üst Banner Reklam Alanı</span>
+                      <span className="font-extrabold text-xs text-slate-900">1. Ana Sayfa Üst Banner</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.topBanner.enabled}
@@ -1835,7 +2019,7 @@ export default function AdminPanel() {
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">2. Nöbetçi Eczane Liste İçi Banner</span>
+                      <span className="font-extrabold text-xs text-slate-900">2. Eczane Liste İçi Kart Reklamı</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.inlineList.enabled}
@@ -1870,7 +2054,7 @@ export default function AdminPanel() {
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">3. Mobil Sabit Alt / Üst Çapa Reklam</span>
+                      <span className="font-extrabold text-xs text-slate-900">3. Harita Altı Yatay Banner</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.mobileSticky.enabled}
@@ -1905,7 +2089,7 @@ export default function AdminPanel() {
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">4. Masaüstü Yan Ray Reklamı</span>
+                      <span className="font-extrabold text-xs text-slate-900">4. Masaüstü Sağ/Sol Yan Ray Reklamı</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.sidebarRail.enabled}
@@ -1940,30 +2124,48 @@ export default function AdminPanel() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1 flex items-center gap-1.5">
-                  <Code size={14} className="text-red-600" />
-                  <span>Özel Reklam / Head Script Kodu (AdSense, Analytics, Reklam Ağları)</span>
-                </label>
-                <textarea
-                  rows={4}
-                  value={adConfig.headerScripts}
-                  onChange={(e) => setAdConfig({ ...adConfig, headerScripts: e.target.value })}
-                  placeholder="<!-- İstediğiniz reklam ağı veya Google AdSense kodunu buraya yapıştırabilirsiniz -->"
-                  className="w-full p-3 font-mono text-xs border-2 border-slate-200 rounded-xl bg-slate-900 text-emerald-400 focus:outline-none focus:border-red-500"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Yalnızca güvendiğiniz AdSense / doğrulama kodlarını ekleyin.
-                </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-black uppercase text-slate-700 mb-1 flex items-center gap-1.5">
+                    <Code size={14} className="text-red-600" />
+                    <span>Site Doğrulama Meta Etiketleri (Google / Bing / Yandex)</span>
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={adConfig.headerScripts}
+                    onChange={(e) => setAdConfig({ ...adConfig, headerScripts: e.target.value })}
+                    placeholder={'<meta name="google-adsense-account" content="ca-pub-..." />\n<meta name="google-site-verification" content="..." />'}
+                    className="w-full p-3 font-mono text-xs border-2 border-slate-200 rounded-xl bg-slate-900 text-emerald-400 focus:outline-none focus:border-red-500"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Buraya yapıştıracağınız doğrulama <code>&lt;meta&gt;</code> etiketleri ve AdSense kodu doğrudan sunucu HTML <code>&lt;head&gt;</code> içine eklenir.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                    Ek /ads.txt Satırları (Opsiyonel)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={adConfig.adsTxtCustom || ""}
+                    onChange={(e) => setAdConfig({ ...adConfig, adsTxtCustom: e.target.value })}
+                    placeholder="Google AdSense satırı Publisher ID üzerinden otomatik üretilir. Ek satır gerekiyorsa buraya yazın."
+                    className="w-full p-3 font-mono text-xs border-2 border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none focus:border-red-500"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    <code>/ads.txt</code> dosyası Google satırını otomatik olarak içerir.
+                  </p>
+                </div>
               </div>
 
               <button
                 type="submit"
                 disabled={savingAdConfig}
-                className="w-full sm:w-auto px-8 h-12 bg-red-600 hover:bg-red-700 text-white font-black text-sm rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all active:scale-[0.99]"
+                className="w-full sm:w-auto px-8 h-12 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-black text-sm rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all active:scale-[0.99]"
               >
                 <Save size={16} />
-                <span>{savingAdConfig ? "Kaydediliyor..." : "AdSense ve Reklam Ayarlarını Kaydet"}</span>
+                <span>{savingAdConfig ? "Kaydediliyor..." : "AdSense ve Doğrulama Ayarlarını Kaydet"}</span>
               </button>
             </div>
           </form>

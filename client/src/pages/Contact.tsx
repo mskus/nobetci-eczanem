@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { PageIntro } from "@/components/SiteLayout";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-const LOCAL_MESSAGES_KEY = "nobetci_contact_messages_backup_v1";
 
 export default function Contact() {
   const [name, setName] = useState("");
@@ -23,45 +22,38 @@ export default function Contact() {
     }
 
     setSubmitting(true);
-    const newMsg = {
-      id: "msg_" + Date.now() + "_" + Math.random().toString(36).substring(2, 6),
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim() || undefined,
-      subject,
-      message: message.trim(),
-      createdAt: new Date().toISOString(),
-      isRead: false,
-    };
-
-    // 1. Save to localStorage backup (guarantees persistence everywhere)
     try {
-      const raw = localStorage.getItem(LOCAL_MESSAGES_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      list.unshift(newMsg);
-      localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(list.slice(0, 500)));
-    } catch {}
-
-    // 2. Send to backend API
-    try {
-      await fetch(`${API_BASE_URL}/api/contact/messages`, {
+      const res = await fetch(`${API_BASE_URL}/api/contact/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newMsg),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim() || undefined,
+          subject,
+          message: message.trim(),
+        }),
       });
-    } catch {
-      // Local backup handled
-    }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.error || "Mesaj gönderilemedi. Lütfen tekrar deneyiniz.");
+        setSubmitting(false);
+        return;
+      }
 
-    setSubmitting(false);
-    setSentSuccess(true);
-    toast.success("Mesajınız iletildi!", {
-      description: "Mesajınız yönetici paneline başarıyla kaydedildi.",
-    });
-    setName("");
-    setEmail("");
-    setPhone("");
-    setMessage("");
+      setSentSuccess(true);
+      toast.success("Mesajınız iletildi!", {
+        description: "Mesajınız yönetici paneline başarıyla kaydedildi.",
+      });
+      setName("");
+      setEmail("");
+      setPhone("");
+      setMessage("");
+    } catch {
+      toast.error("Sunucuya bağlanılamadı. Lütfen tekrar deneyiniz.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

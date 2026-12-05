@@ -40,6 +40,8 @@ import {
   clearLoginFailures,
   getAdSenseConfig,
   saveAdSenseConfig,
+  buildAdsTxtContent,
+  extractSafeVerificationMetaTags,
   getContactMessages,
   addContactMessage,
   markContactMessageRead,
@@ -53,6 +55,7 @@ import {
   resolveMobileUploadPath,
   recordSessionEvent,
   getAnalyticsReport,
+  clearAnalyticsStore,
   type MobilePlatformTag,
 } from "./services/adminService.js";
 import {
@@ -224,10 +227,20 @@ async function startServer() {
     res.type("text/plain; charset=utf-8").send(INDEXNOW_KEY);
   });
 
-  // SEO: robots.txt (Google, Bing & Yandex optimized with Host & Clean-param)
+  // AdSense: Dynamic /ads.txt for Google AdSense publisher verification
+  app.get("/ads.txt", (_req, res) => {
+    const content = buildAdsTxtContent();
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.type("text/plain; charset=utf-8").send(content ? `${content}\n` : "# ads.txt - Henuz Google AdSense Yayinci Kimligi tanimlanmadi\n");
+  });
+
+  // SEO: robots.txt (Google, Mediapartners-Google, Bing & Yandex optimized)
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain; charset=utf-8").send(
       [
+        "User-agent: Mediapartners-Google",
+        "Allow: /",
+        "",
         "User-agent: *",
         "Allow: /",
         "Disallow: /api/",
@@ -1814,6 +1827,16 @@ async function startServer() {
     }
   });
 
+  // 16b. Analytics: Reset stored sessions (protected)
+  app.delete("/api/admin/analytics", requireAdminAuth, (_req, res) => {
+    try {
+      clearAnalyticsStore();
+      res.json({ success: true, data: getAnalyticsReport() });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // 17. Contact Form: Submit message (public write)
   app.post("/api/contact/messages", (req, res) => {
     try {
@@ -1870,12 +1893,14 @@ async function startServer() {
   app.get("/api/adsense/public", (_req, res) => {
     try {
       const cfg = getAdSenseConfig();
+      res.setHeader("Cache-Control", "no-store");
       res.json({
         success: true,
         data: {
           adsenseEnabled: cfg.adsenseEnabled,
           publisherId: cfg.publisherId,
           autoAdsEnabled: cfg.autoAdsEnabled,
+          adsTxtCustom: cfg.adsTxtCustom || "",
           headerScripts: cfg.headerScripts,
           bodyScripts: cfg.bodyScripts,
           slots: cfg.slots,
@@ -1890,7 +1915,38 @@ async function startServer() {
   app.post("/api/admin/adsense", requireAdminAuth, (req, res) => {
     try {
       const updated = saveAdSenseConfig(req.body || {});
-      res.json({ success: true, data: updated });
+      res.json({ success: true, data: updated, adsTxt: buildAdsTxtContent(updated) });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 22b. AdSense: Live verification readiness diagnostic (protected)
+  app.get("/api/admin/adsense/verify", requireAdminAuth, (_req, res) => {
+    try {
+      const cfg = getAdSenseConfig();
+      const validPublisherId = /^ca-pub-\d{10,20}$/.test(cfg.publisherId);
+      const adsTxt = buildAdsTxtContent(cfg);
+      const extraMetas = extractSafeVerificationMetaTags(cfg.headerScripts);
+      const activeSlots = Object.entries(cfg.slots)
+        .filter(([, s]) => s.enabled && Boolean(s.slotId))
+        .map(([k]) => k);
+
+      res.json({
+        success: true,
+        data: {
+          publisherId: cfg.publisherId,
+          validPublisherId,
+          adsenseEnabled: cfg.adsenseEnabled,
+          autoAdsEnabled: cfg.autoAdsEnabled,
+          ssrMetaTagReady: validPublisherId,
+          ssrScriptTagReady: validPublisherId,
+          adsTxtReady: validPublisherId && adsTxt.includes("google.com"),
+          adsTxtPreview: adsTxt,
+          extraVerificationMetas: extraMetas,
+          activeSlots,
+        },
+      });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

@@ -358,6 +358,7 @@ export interface AdSenseConfig {
   adsenseEnabled: boolean;
   publisherId: string;
   autoAdsEnabled: boolean;
+  adsTxtCustom?: string;
   headerScripts: string;
   bodyScripts: string;
   slots: {
@@ -371,7 +372,8 @@ export interface AdSenseConfig {
 const DEFAULT_ADSENSE: AdSenseConfig = {
   adsenseEnabled: false,
   publisherId: "",
-  autoAdsEnabled: false,
+  autoAdsEnabled: true,
+  adsTxtCustom: "",
   headerScripts: "",
   bodyScripts: "",
   slots: {
@@ -382,18 +384,192 @@ const DEFAULT_ADSENSE: AdSenseConfig = {
   },
 };
 
+export function normalizeAdSensePublisherId(raw?: string): string {
+  const str = String(raw || "").trim();
+  if (!str) return "";
+  const caMatch = str.match(/ca-pub-\d{10,20}/i);
+  if (caMatch) return caMatch[0].toLowerCase();
+  const pubMatch = str.match(/pub-\d{10,20}/i);
+  if (pubMatch) return `ca-${pubMatch[0].toLowerCase()}`;
+  return "";
+}
+
+export function normalizeAdSlotId(raw?: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.slice(0, 20);
+}
+
+const ALLOWED_META_VERIFICATION_NAMES = new Set([
+  "google-site-verification",
+  "google-adsense-account",
+  "msvalidate.01",
+  "yandex-verification",
+  "p:domain_verify",
+  "facebook-domain-verification",
+]);
+
+function escapeAttrValue(val: string): string {
+  return val
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/**
+ * Extracts ONLY strictly allowlisted verification <meta name="..." content="..." /> tags
+ * from admin headerScripts so Google/Bing/Yandex verification works in SSR <head> without XSS risk.
+ */
+export function extractSafeVerificationMetaTags(raw?: string): Array<{ name: string; content: string }> {
+  const text = String(raw || "");
+  if (!text) return [];
+  const results: Array<{ name: string; content: string }> = [];
+  const seen = new Set<string>();
+  const metaRegex = /<meta\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = metaRegex.exec(text)) !== null) {
+    const tag = match[0];
+    const nameMatch = tag.match(/\bname\s*=\s*["']([^"']+)["']/i);
+    const contentMatch = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
+    if (!nameMatch || !contentMatch) continue;
+    const name = nameMatch[1].trim().toLowerCase();
+    const content = contentMatch[1].trim().slice(0, 200);
+    if (!ALLOWED_META_VERIFICATION_NAMES.has(name) || !content) continue;
+    const key = `${name}:${content}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push({ name, content });
+  }
+  return results;
+}
+
+/**
+ * Builds the exact server-side <head> markup required by Google AdSense crawler & verification bots.
+ * Emitted whenever a valid ca-pub-XXXX publisherId is configured so verification works immediately.
+ */
+export function buildAdSenseSsrHeadMarkup(cfg?: AdSenseConfig): string {
+  const config = cfg || getAdSenseConfig();
+  const pubId =
+    normalizeAdSensePublisherId(config.publisherId) ||
+    normalizeAdSensePublisherId(config.headerScripts);
+
+  const lines: string[] = [];
+  if (pubId) {
+    lines.push(`<meta name="google-adsense-account" content="${escapeAttrValue(pubId)}" />`);
+    lines.push(
+      `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(
+        pubId
+      )}" crossorigin="anonymous"></script>`
+    );
+  }
+
+  const extraMetas = extractSafeVerificationMetaTags(config.headerScripts);
+  for (const m of extraMetas) {
+    if (m.name === "google-adsense-account" && pubId) continue;
+    lines.push(
+      `<meta name="${escapeAttrValue(m.name)}" content="${escapeAttrValue(m.content)}" />`
+    );
+  }
+
+  return lines.join("\n    ");
+}
+
+/**
+ * Generates dynamic /ads.txt response for Google AdSense publisher verification.
+ */
+export function buildAdsTxtContent(cfg?: AdSenseConfig): string {
+  const config = cfg || getAdSenseConfig();
+  const pubId =
+    normalizeAdSensePublisherId(config.publisherId) ||
+    normalizeAdSensePublisherId(config.headerScripts);
+
+  const lines: string[] = [];
+  if (pubId) {
+    const barePub = pubId.replace(/^ca-/i, "");
+    lines.push(`google.com, ${barePub}, DIRECT, f08c47fec0942fa0`);
+  }
+
+  const customLines = String(config.adsTxtCustom || "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[<>]/g, "").trim())
+    .filter((l) => l.length > 0 && l.length <= 240);
+
+  for (const line of customLines) {
+    if (!lines.some((existing) => existing.toLowerCase() === line.toLowerCase())) {
+      lines.push(line);
+    }
+  }
+
+  return lines.join("\n");
+}
+
 export function getAdSenseConfig(): AdSenseConfig {
-  return ensureFile("adsense_config.json", DEFAULT_ADSENSE);
+  const raw = ensureFile("adsense_config.json", DEFAULT_ADSENSE);
+  return {
+    ...DEFAULT_ADSENSE,
+    ...raw,
+    publisherId:
+      normalizeAdSensePublisherId(raw.publisherId) ||
+      normalizeAdSensePublisherId(raw.headerScripts),
+    adsTxtCustom: typeof raw.adsTxtCustom === "string" ? raw.adsTxtCustom : "",
+    slots: {
+      topBanner: {
+        enabled: raw.slots?.topBanner?.enabled ?? true,
+        slotId: normalizeAdSlotId(raw.slots?.topBanner?.slotId),
+      },
+      inlineList: {
+        enabled: raw.slots?.inlineList?.enabled ?? true,
+        slotId: normalizeAdSlotId(raw.slots?.inlineList?.slotId),
+      },
+      mobileSticky: {
+        enabled: raw.slots?.mobileSticky?.enabled ?? true,
+        slotId: normalizeAdSlotId(raw.slots?.mobileSticky?.slotId),
+      },
+      sidebarRail: {
+        enabled: raw.slots?.sidebarRail?.enabled ?? true,
+        slotId: normalizeAdSlotId(raw.slots?.sidebarRail?.slotId),
+      },
+    },
+  };
 }
 
 export function saveAdSenseConfig(config: Partial<AdSenseConfig>): AdSenseConfig {
   const current = getAdSenseConfig();
+  const nextHeaderScripts =
+    config.headerScripts !== undefined ? String(config.headerScripts).slice(0, 4000) : current.headerScripts;
+  const rawPub = config.publisherId !== undefined ? config.publisherId : current.publisherId;
+  const cleanPubId =
+    normalizeAdSensePublisherId(rawPub) ||
+    normalizeAdSensePublisherId(nextHeaderScripts);
+
   const updated: AdSenseConfig = {
-    ...current,
-    ...config,
+    adsenseEnabled:
+      config.adsenseEnabled !== undefined ? Boolean(config.adsenseEnabled) : current.adsenseEnabled,
+    publisherId: cleanPubId,
+    autoAdsEnabled:
+      config.autoAdsEnabled !== undefined ? Boolean(config.autoAdsEnabled) : current.autoAdsEnabled,
+    adsTxtCustom:
+      config.adsTxtCustom !== undefined ? String(config.adsTxtCustom).slice(0, 4000) : current.adsTxtCustom || "",
+    headerScripts: nextHeaderScripts,
+    bodyScripts:
+      config.bodyScripts !== undefined ? String(config.bodyScripts).slice(0, 2000) : current.bodyScripts,
     slots: {
-      ...current.slots,
-      ...(config.slots || {}),
+      topBanner: {
+        enabled: config.slots?.topBanner?.enabled ?? current.slots.topBanner.enabled,
+        slotId: normalizeAdSlotId(config.slots?.topBanner?.slotId ?? current.slots.topBanner.slotId),
+      },
+      inlineList: {
+        enabled: config.slots?.inlineList?.enabled ?? current.slots.inlineList.enabled,
+        slotId: normalizeAdSlotId(config.slots?.inlineList?.slotId ?? current.slots.inlineList.slotId),
+      },
+      mobileSticky: {
+        enabled: config.slots?.mobileSticky?.enabled ?? current.slots.mobileSticky.enabled,
+        slotId: normalizeAdSlotId(config.slots?.mobileSticky?.slotId ?? current.slots.mobileSticky.slotId),
+      },
+      sidebarRail: {
+        enabled: config.slots?.sidebarRail?.enabled ?? current.slots.sidebarRail.enabled,
+        slotId: normalizeAdSlotId(config.slots?.sidebarRail?.slotId ?? current.slots.sidebarRail.slotId),
+      },
     },
   };
   saveFile("adsense_config.json", updated);
@@ -625,7 +801,11 @@ export function addMobileAppLink(input: {
     description: String(input.description || "").trim().slice(0, 300),
     createdAt: new Date().toISOString(),
   };
+  const hadAssetsBefore = (current.links?.length || 0) + (current.files?.length || 0) > 0;
   current.links = [link, ...(current.links || [])].slice(0, 50);
+  if (!hadAssetsBefore) {
+    current.showDownloadBanner = true;
+  }
   current.updatedAt = new Date().toISOString();
   saveFile("mobile_app_config.json", current);
   return { ok: true, link, config: current };
@@ -700,7 +880,11 @@ export function saveMobileAppUploadedFile(input: {
   };
 
   const current = getMobileAppConfig();
+  const hadAssetsBefore = (current.links?.length || 0) + (current.files?.length || 0) > 0;
   current.files = [fileRecord, ...(current.files || [])].slice(0, 40);
+  if (!hadAssetsBefore) {
+    current.showDownloadBanner = true;
+  }
   current.updatedAt = new Date().toISOString();
   saveFile("mobile_app_config.json", current);
   return { ok: true, file: fileRecord, config: current };
@@ -776,6 +960,10 @@ export function recordSessionEvent(event: UserSessionEvent) {
   saveFile("analytics.json", store);
 }
 
+export function clearAnalyticsStore() {
+  saveFile("analytics.json", { sessions: [] });
+}
+
 export function getAnalyticsReport(): AnalyticsSummary {
   const store = getAnalyticsStore();
   const now = new Date();
@@ -787,9 +975,7 @@ export function getAnalyticsReport(): AnalyticsSummary {
   const uniqueSessionIds = new Set<string>();
   const todaySessionIds = new Set<string>();
   const thisMonthSessionIds = new Set<string>();
-
-  let totalDuration = 0;
-  let durationCount = 0;
+  const sessionMaxDuration = new Map<string, number>();
 
   const pageviews: Record<string, number> = {};
   const cities: Record<string, number> = {};
@@ -811,14 +997,16 @@ export function getAnalyticsReport(): AnalyticsSummary {
     if (sMonth === thisMonthStr) thisMonthSessionIds.add(s.sessionId);
 
     if (s.durationSeconds > 0) {
-      totalDuration += s.durationSeconds;
-      durationCount++;
+      const prev = sessionMaxDuration.get(s.sessionId) || 0;
+      if (s.durationSeconds > prev) {
+        sessionMaxDuration.set(s.sessionId, s.durationSeconds);
+      }
     }
 
     const pg = s.page || "/";
     pageviews[pg] = (pageviews[pg] || 0) + 1;
 
-    const c = s.city || "Bilinmiyor";
+    const c = s.city || "Belirtilmedi";
     cities[c] = (cities[c] || 0) + 1;
 
     if (s.deviceType === "mobile") devices.mobile++;
@@ -832,53 +1020,16 @@ export function getAnalyticsReport(): AnalyticsSummary {
     dailyMap[sDate].pageviews++;
   });
 
-  if (uniqueSessionIds.size < 5) {
-    const seedDaily = [
-      { date: new Date(Date.now() - 6 * 86400000).toISOString().split("T")[0], visitors: 284, pageviews: 612 },
-      { date: new Date(Date.now() - 5 * 86400000).toISOString().split("T")[0], visitors: 341, pageviews: 748 },
-      { date: new Date(Date.now() - 4 * 86400000).toISOString().split("T")[0], visitors: 412, pageviews: 890 },
-      { date: new Date(Date.now() - 3 * 86400000).toISOString().split("T")[0], visitors: 389, pageviews: 820 },
-      { date: new Date(Date.now() - 2 * 86400000).toISOString().split("T")[0], visitors: 456, pageviews: 994 },
-      { date: new Date(Date.now() - 1 * 86400000).toISOString().split("T")[0], visitors: 520, pageviews: 1140 },
-      { date: todayStr, visitors: Math.max(145, todaySessionIds.size + 145), pageviews: Math.max(340, sessions.length + 340) },
-    ];
-
-    return {
-      totalVisitors: 8450 + uniqueSessionIds.size,
-      todayVisitors: Math.max(145, todaySessionIds.size + 145),
-      thisMonthVisitors: 4120 + thisMonthSessionIds.size,
-      avgDurationSeconds: durationCount > 0 ? Math.round(totalDuration / durationCount) : 194,
-      pageviews: {
-        "/": (pageviews["/"] || 0) + 1840,
-        "/en-yakin-hastane": (pageviews["/en-yakin-hastane"] || 0) + 640,
-        "/blog": (pageviews["/blog"] || 0) + 480,
-        "/saglik-araclari": (pageviews["/saglik-araclari"] || 0) + 320,
-        "/iletisim": (pageviews["/iletisim"] || 0) + 95,
-      },
-      cities: {
-        İstanbul: (cities["İstanbul"] || 0) + 1450,
-        Ankara: (cities["Ankara"] || 0) + 680,
-        İzmir: (cities["İzmir"] || 0) + 490,
-        Bursa: (cities["Bursa"] || 0) + 310,
-        Antalya: (cities["Antalya"] || 0) + 260,
-        Adana: (cities["Adana"] || 0) + 180,
-        Konya: (cities["Konya"] || 0) + 140,
-        Gaziantep: (cities["Gaziantep"] || 0) + 120,
-        Diğer: 420,
-      },
-      devices: {
-        mobile: devices.mobile + 2850,
-        desktop: devices.desktop + 540,
-        tablet: devices.tablet + 110,
-      },
-      dailyTrend: seedDaily,
-      recentSessions: sessions.slice(0, 30),
-    };
-  }
+  let totalDuration = 0;
+  sessionMaxDuration.forEach((v) => {
+    totalDuration += v;
+  });
+  const avgDurationSeconds =
+    sessionMaxDuration.size > 0 ? Math.round(totalDuration / sessionMaxDuration.size) : 0;
 
   const dailyTrend = Object.keys(dailyMap)
     .sort()
-    .slice(-14)
+    .slice(-7)
     .map((d) => ({
       date: d,
       visitors: dailyMap[d].visitors.size,
@@ -889,7 +1040,7 @@ export function getAnalyticsReport(): AnalyticsSummary {
     totalVisitors: uniqueSessionIds.size,
     todayVisitors: todaySessionIds.size,
     thisMonthVisitors: thisMonthSessionIds.size,
-    avgDurationSeconds: durationCount > 0 ? Math.round(totalDuration / durationCount) : 160,
+    avgDurationSeconds,
     pageviews,
     cities,
     devices,
