@@ -2,8 +2,10 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
-const DATA_DIR = path.resolve(process.cwd(), "server", "data");
-const MOBILE_UPLOAD_DIR = path.resolve(process.cwd(), "server", "uploads", "mobile");
+const DATA_DIR = path.resolve(process.cwd(), "server", "runtime");
+const LEGACY_DATA_DIR = path.resolve(process.cwd(), "server", "data");
+const MOBILE_UPLOAD_DIR = path.resolve(process.cwd(), "server", "runtime", "uploads", "mobile");
+const LEGACY_MOBILE_UPLOAD_DIR = path.resolve(process.cwd(), "server", "uploads", "mobile");
 
 // Ephemeral in-memory fallback for session signing (never written to disk)
 const RUNTIME_SESSION_SECRET =
@@ -73,8 +75,14 @@ function decryptPayload(raw: string): string {
 
 function ensureFile<T>(filename: string, defaultData: T, encryptAtRest = false): T {
   try {
-    const filePath = path.join(DATA_DIR, filename);
-    if (!fs.existsSync(filePath)) {
+    const primaryPath = path.join(DATA_DIR, filename);
+    const legacyPath = path.join(LEGACY_DATA_DIR, filename);
+    const filePath = fs.existsSync(primaryPath)
+      ? primaryPath
+      : fs.existsSync(legacyPath)
+      ? legacyPath
+      : null;
+    if (!filePath) {
       return defaultData;
     }
     const raw = fs.readFileSync(filePath, "utf-8");
@@ -704,17 +712,26 @@ export function isSafeHttpUrl(rawUrl: string): boolean {
   }
 }
 
-export function resolveMobileUploadPath(storedName: string): string | null {
+function confinePathToDir(baseDir: string, storedName: string): string | null {
   if (!storedName || typeof storedName !== "string") return null;
   if (storedName.includes("/") || storedName.includes("\\") || storedName.includes("..")) {
     return null;
   }
   const safeBase = path.basename(storedName);
-  const resolved = path.resolve(MOBILE_UPLOAD_DIR, safeBase);
-  if (!resolved.startsWith(MOBILE_UPLOAD_DIR + path.sep)) {
+  const resolved = path.resolve(baseDir, safeBase);
+  if (!resolved.startsWith(baseDir + path.sep)) {
     return null;
   }
   return resolved;
+}
+
+export function resolveMobileUploadPath(storedName: string): string | null {
+  const primary = confinePathToDir(MOBILE_UPLOAD_DIR, storedName);
+  if (!primary) return null;
+  if (fs.existsSync(primary)) return primary;
+  const legacy = confinePathToDir(LEGACY_MOBILE_UPLOAD_DIR, storedName);
+  if (legacy && fs.existsSync(legacy)) return legacy;
+  return primary;
 }
 
 export function getMobileAppConfig(): MobileAppDistributionConfig {
@@ -843,7 +860,7 @@ export function saveMobileAppUploadedFile(input: {
   }
 
   const storedName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-  const targetPath = resolveMobileUploadPath(storedName);
+  const targetPath = confinePathToDir(MOBILE_UPLOAD_DIR, storedName);
   if (!targetPath) {
     return { ok: false, error: "Geçersiz dosya yolu." };
   }
