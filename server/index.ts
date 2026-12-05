@@ -20,21 +20,40 @@ import { getCache, setCache } from "./services/cacheService.js";
 import { TURKEY_DISTRICTS, toTurkishSlug } from "../shared/turkeyDistricts.js";
 import {
   ALL_SEO_LANGS,
+  FOREIGN_SEO_LANGS,
+  TOURIST_DISTRICTS,
   TOURIST_LANDMARKS,
   buildLandmarkPath,
+  buildLocalizedAreaPath,
 } from "../shared/internationalSeo.js";
 import {
-  getAdminAuth,
+  getAdminAuthStatus,
+  verifyAdminPassword,
+  setupInitialAdminPassword,
   updateAdminPassword,
   recordAdminLogin,
+  issueAdminSessionToken,
+  verifyAdminSessionToken,
+  revokeAdminSessionToken,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginFailures,
   getAdSenseConfig,
   saveAdSenseConfig,
   getContactMessages,
   addContactMessage,
   markContactMessageRead,
   deleteContactMessage,
+  getMobileAppConfig,
+  saveMobileAppConfig,
+  addMobileAppLink,
+  deleteMobileAppLink,
+  saveMobileAppUploadedFile,
+  deleteMobileAppUploadedFile,
+  resolveMobileUploadPath,
   recordSessionEvent,
   getAnalyticsReport,
+  type MobilePlatformTag,
 } from "./services/adminService.js";
 import {
   SITE_ORIGIN,
@@ -71,11 +90,44 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: "2mb" }));
   startMobileDutyShiftWatcher();
 
-  // Mobile & Cross-Origin API Middleware (Flutter, React Native, Capacitor, iOS/Android)
+  // Baseline security headers (iframe-safe — no X-Frame-Options)
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  });
+
+  // Admin Bearer Auth Middleware (server-verified HMAC-SHA256 tokens)
+  const extractBearerToken = (req: express.Request): string | null => {
+    const header = String(req.headers.authorization || "");
+    if (!header.startsWith("Bearer ")) return null;
+    const token = header.slice(7).trim();
+    return token || null;
+  };
+
+  const requireAdminAuth: express.RequestHandler = (req, res, next) => {
+    const token = extractBearerToken(req);
+    const payload = verifyAdminSessionToken(token);
+    if (!payload) {
+      return res.status(401).json({
+        success: false,
+        error: "Yetkisiz erişim. Lütfen yönetici paneline giriş yapınız.",
+      });
+    }
+    return next();
+  };
+
+  // Mobile & Cross-Origin API Middleware: strictly public read endpoints only (NEVER wildcard on admin/private routes)
   app.use("/api", (req, res, next) => {
+    const isPrivateAdminRoute =
+      req.path.startsWith("/admin") || req.path.startsWith("/contact/messages");
+    if (isPrivateAdminRoute) {
+      res.setHeader("Cache-Control", "no-store");
+      return next();
+    }
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
@@ -172,7 +224,7 @@ async function startServer() {
     res.type("text/plain; charset=utf-8").send(INDEXNOW_KEY);
   });
 
-  // SEO: robots.txt (always points cleanly to nobetcieczane.life sitemap)
+  // SEO: robots.txt (Google, Bing & Yandex optimized with Host & Clean-param)
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain; charset=utf-8").send(
       [
@@ -182,12 +234,20 @@ async function startServer() {
         "Disallow: /admin",
         "Disallow: /yonetim-kapisi-2026",
         "",
+        "User-agent: Yandex",
+        "Allow: /",
+        "Disallow: /api/",
+        "Disallow: /admin",
+        "Disallow: /yonetim-kapisi-2026",
+        "Clean-param: utm_source&utm_medium&utm_campaign&fbclid&gclid /",
+        `Host: ${SITE_ORIGIN}`,
+        "",
         `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
       ].join("\n")
     );
   });
 
-  // SEO: Dynamic 1,070+ URL XML Sitemap (Core pages + 81 provinces + 973 districts, 0 hash URLs)
+  // SEO: Dynamic 1,500+ URL XML Sitemap (Core pages + 81 provinces + 973 districts + 6 languages)
   app.get("/sitemap.xml", (_req, res) => {
     const xml = generateDynamicSitemapXml(citiesData);
     res.header("Content-Type", "application/xml; charset=utf-8");
@@ -195,16 +255,35 @@ async function startServer() {
     res.send(xml);
   });
 
-  // SEO: On-demand IndexNow ping endpoint (notifies Bing & Yandex immediately)
-  app.post("/api/admin/seo/indexnow", async (_req, res) => {
+  // SEO: On-demand IndexNow ping endpoint (protected — notifies IndexNow, Bing & Yandex immediately)
+  app.post("/api/admin/seo/indexnow", requireAdminAuth, async (_req, res) => {
     try {
-      const touristSlugs = ["istanbul", "antalya", "izmir", "mugla", "bursa", "aydin", "trabzon", "yalova", "ankara"];
+      const touristSlugs = [
+        "istanbul",
+        "antalya",
+        "izmir",
+        "mugla",
+        "bursa",
+        "aydin",
+        "trabzon",
+        "yalova",
+        "ankara",
+        "mersin",
+        "sakarya",
+        "kocaeli",
+      ];
       const urls = [
         `${SITE_ORIGIN}/`,
         `${SITE_ORIGIN}/en`,
         `${SITE_ORIGIN}/de`,
         `${SITE_ORIGIN}/ru`,
         `${SITE_ORIGIN}/ar`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-istanbul`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-turquie`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-antalya`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-izmir`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-bursa`,
+        `${SITE_ORIGIN}/fr/pharmacie-de-garde-bodrum`,
         `${SITE_ORIGIN}/en/turkey-pharmacy-medicine-guide`,
         `${SITE_ORIGIN}/de/tuerkei-apotheke-medikamente-ratgeber`,
         `${SITE_ORIGIN}/ru/apteki-i-analogi-lekarstv-v-turtsii`,
@@ -219,6 +298,12 @@ async function startServer() {
           `${SITE_ORIGIN}/ru/${s}-dezhurnaya-apteka`,
           `${SITE_ORIGIN}/ar/${s}-saydaliya-munawaba`,
         ]),
+        // Priority tourist districts including Antalya Kepez (AR/EN/DE/RU)
+        ...TOURIST_DISTRICTS.flatMap((d) =>
+          FOREIGN_SEO_LANGS.map(
+            (lng) => `${SITE_ORIGIN}${buildLocalizedAreaPath(lng, d.citySlug, d.districtSlug)}`
+          )
+        ),
         ...ALL_SEO_LANGS.flatMap((lng) =>
           TOURIST_LANDMARKS.map((lm) => `${SITE_ORIGIN}${buildLandmarkPath(lng, lm.slug)}`)
         ),
@@ -1605,52 +1690,110 @@ async function startServer() {
     }
   });
 
-  // --- Admin, İletişim, AdSense & Kullanıcı İstatistikleri Endpoints ---
+  // --- Admin, İletişim, AdSense, Mobil Dağıtım & Kullanıcı İstatistikleri Endpoints ---
 
-  // 13. Admin Auth Login
-  app.post("/api/admin/auth/login", (req, res) => {
+  // 13a. Admin Auth Status (indicates whether first-run setup is needed; never leaks secrets)
+  app.get("/api/admin/auth/status", (_req, res) => {
+    res.json({ success: true, ...getAdminAuthStatus() });
+  });
+
+  // 13b. One-Time First-Run Admin Password Setup (locks immediately once configured)
+  app.post("/api/admin/auth/setup", (req, res) => {
     const { password } = req.body || {};
-    const auth = getAdminAuth();
-    if (password && password === auth.passwordHash) {
-      recordAdminLogin();
-      return res.json({
-        success: true,
-        token: "admin_token_" + Date.now(),
-        secretRoute: auth.secretRoute,
+    const result = setupInitialAdminPassword(String(password || ""));
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    recordAdminLogin();
+    const session = issueAdminSessionToken();
+    return res.json({
+      success: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      status: getAdminAuthStatus(),
+    });
+  });
+
+  // 13c. Admin Auth Login (scrypt/env verified + brute-force protected + HMAC Bearer token)
+  app.post("/api/admin/auth/login", (req, res) => {
+    const ip =
+      String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown")
+        .split(",")[0]
+        .trim();
+    const limitCheck = checkLoginRateLimit(ip);
+    if (!limitCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        error: `Çok fazla hatalı deneme. Lütfen ${Math.ceil((limitCheck.retryAfterSec || 60) / 60)} dakika sonra tekrar deneyin.`,
       });
     }
-    return res.status(401).json({ success: false, error: "Hatalı şifre" });
+
+    const status = getAdminAuthStatus();
+    if (!status.configured) {
+      return res.status(403).json({
+        success: false,
+        setupRequired: true,
+        error: "Henüz yönetici şifresi oluşturulmadı. İlk kurulum ekranından şifrenizi belirleyin.",
+      });
+    }
+
+    const { password } = req.body || {};
+    if (typeof password === "string" && verifyAdminPassword(password)) {
+      clearLoginFailures(ip);
+      recordAdminLogin();
+      const session = issueAdminSessionToken();
+      return res.json({
+        success: true,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        secretRoute: status.secretRoute,
+      });
+    }
+
+    recordLoginFailure(ip);
+    return res.status(401).json({ success: false, error: "Hatalı yönetici şifresi." });
   });
 
-  // 14. Admin Auth Change Password
-  app.post("/api/admin/auth/change-password", (req, res) => {
+  // 13d. Admin Logout (server-side token revocation)
+  app.post("/api/admin/auth/logout", requireAdminAuth, (req, res) => {
+    revokeAdminSessionToken(extractBearerToken(req));
+    res.json({ success: true });
+  });
+
+  // 14. Admin Auth Change Password (protected)
+  app.post("/api/admin/auth/change-password", requireAdminAuth, (req, res) => {
     const { currentPassword, newPassword } = req.body || {};
-    const auth = getAdminAuth();
-    if (currentPassword !== auth.passwordHash) {
-      return res.status(401).json({ success: false, error: "Mevcut şifre hatalı" });
+    if (typeof currentPassword !== "string" || !verifyAdminPassword(currentPassword)) {
+      return res.status(401).json({ success: false, error: "Mevcut şifre hatalı." });
     }
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({ success: false, error: "Yeni şifre en az 6 karakter olmalıdır" });
+    const result = updateAdminPassword(String(newPassword || ""));
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
     }
-    updateAdminPassword(newPassword);
-    res.json({ success: true, message: "Şifre başarıyla güncellendi" });
+    const fresh = issueAdminSessionToken();
+    return res.json({
+      success: true,
+      token: fresh.token,
+      expiresAt: fresh.expiresAt,
+      message: "Şifre scrypt şifreleme ile güvenli şekilde güncellendi.",
+    });
   });
 
-  // 15. Analytics: Track Visitor Session & Duration
+  // 15. Analytics: Track Visitor Session & Duration (public write)
   app.post("/api/analytics/track", (req, res) => {
     try {
       const ip = (req.headers["x-forwarded-for"] as string) || req.socket.remoteAddress || "";
       const { sessionId, page, city, district, deviceType, browser, os, durationSeconds } = req.body || {};
       if (sessionId) {
         recordSessionEvent({
-          sessionId,
-          page: page || "/",
-          city,
-          district,
-          deviceType: deviceType || "mobile",
-          browser,
-          os,
-          durationSeconds: Number(durationSeconds) || 0,
+          sessionId: String(sessionId).slice(0, 80),
+          page: String(page || "/").slice(0, 200),
+          city: city ? String(city).slice(0, 60) : undefined,
+          district: district ? String(district).slice(0, 60) : undefined,
+          deviceType: deviceType === "desktop" || deviceType === "tablet" ? deviceType : "mobile",
+          browser: browser ? String(browser).slice(0, 40) : undefined,
+          os: os ? String(os).slice(0, 40) : undefined,
+          durationSeconds: Math.min(86400, Math.max(0, Number(durationSeconds) || 0)),
           timestamp: new Date().toISOString(),
           ip: ip.split(",")[0].trim(),
         });
@@ -1661,8 +1804,8 @@ async function startServer() {
     }
   });
 
-  // 16. Analytics: Get Admin Report
-  app.get("/api/admin/analytics", (_req, res) => {
+  // 16. Analytics: Get Admin Report (protected)
+  app.get("/api/admin/analytics", requireAdminAuth, (_req, res) => {
     try {
       const report = getAnalyticsReport();
       res.json({ success: true, data: report });
@@ -1671,7 +1814,7 @@ async function startServer() {
     }
   });
 
-  // 17. Contact Form: Submit message
+  // 17. Contact Form: Submit message (public write)
   app.post("/api/contact/messages", (req, res) => {
     try {
       const { name, email, phone, subject, message } = req.body || {};
@@ -1693,8 +1836,8 @@ async function startServer() {
     }
   });
 
-  // 18. Contact Form: Get all messages (for Admin)
-  app.get("/api/contact/messages", (_req, res) => {
+  // 18. Contact Form: Get all messages (protected)
+  app.get("/api/contact/messages", requireAdminAuth, (_req, res) => {
     try {
       const messages = getContactMessages();
       res.json({ success: true, data: messages });
@@ -1703,8 +1846,8 @@ async function startServer() {
     }
   });
 
-  // 19. Contact Form: Mark message as read
-  app.patch("/api/contact/messages/:id/read", (req, res) => {
+  // 19. Contact Form: Mark message as read (protected)
+  app.patch("/api/contact/messages/:id/read", requireAdminAuth, (req, res) => {
     try {
       const ok = markContactMessageRead(req.params.id, true);
       res.json({ success: ok });
@@ -1713,8 +1856,8 @@ async function startServer() {
     }
   });
 
-  // 20. Contact Form: Delete message
-  app.delete("/api/contact/messages/:id", (req, res) => {
+  // 20. Contact Form: Delete message (protected)
+  app.delete("/api/contact/messages/:id", requireAdminAuth, (req, res) => {
     try {
       const ok = deleteContactMessage(req.params.id);
       res.json({ success: ok });
@@ -1743,14 +1886,150 @@ async function startServer() {
     }
   });
 
-  // 22. AdSense & Ads: Admin update config
-  app.post("/api/admin/adsense", (req, res) => {
+  // 22. AdSense & Ads: Admin update config (protected)
+  app.post("/api/admin/adsense", requireAdminAuth, (req, res) => {
     try {
       const updated = saveAdSenseConfig(req.body || {});
       res.json({ success: true, data: updated });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
+  });
+
+  // 23. Nöbetçi Eczanem Mobil: Public Downloads & Links Metadata
+  app.get(["/api/mobile/v1/downloads", "/api/mobile/downloads"], (_req, res) => {
+    const cfg = getMobileAppConfig();
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.json({
+      success: true,
+      data: {
+        appName: cfg.appName,
+        latestVersion: cfg.latestVersion,
+        releaseNotes: cfg.releaseNotes,
+        showDownloadBanner: cfg.showDownloadBanner,
+        androidPlayUrl: cfg.androidPlayUrl,
+        iosAppStoreUrl: cfg.iosAppStoreUrl,
+        directApkUrl: cfg.directApkUrl,
+        links: cfg.links,
+        files: cfg.files.map((f) => ({
+          id: f.id,
+          originalName: f.originalName,
+          platform: f.platform,
+          version: f.version,
+          notes: f.notes,
+          sizeBytes: f.sizeBytes,
+          uploadedAt: f.uploadedAt,
+          downloadUrl: `/api/mobile/files/${f.id}`,
+        })),
+        updatedAt: cfg.updatedAt,
+      },
+    });
+  });
+
+  // 24. Nöbetçi Eczanem Mobil: Safe Confined File Download
+  app.get("/api/mobile/files/:id", (req, res) => {
+    const cfg = getMobileAppConfig();
+    const record = cfg.files.find((f) => f.id === req.params.id);
+    if (!record) {
+      return res.status(404).json({ success: false, error: "Dosya bulunamadı." });
+    }
+    const filePath = resolveMobileUploadPath(record.storedName);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: "Dosya sunucuda mevcut değil." });
+    }
+    const safeDownloadName = record.originalName.replace(/["\r\n]/g, "_");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename*=UTF-8''${encodeURIComponent(safeDownloadName)}`
+    );
+    return res.sendFile(filePath);
+  });
+
+  // 25. Nöbetçi Eczanem Mobil: Admin Config, Links & Secure File Upload (ALL protected)
+  app.get("/api/admin/mobile-app", requireAdminAuth, (_req, res) => {
+    res.json({ success: true, data: getMobileAppConfig() });
+  });
+
+  app.put("/api/admin/mobile-app", requireAdminAuth, async (req, res) => {
+    const result = saveMobileAppConfig(req.body || {});
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    await bumpMobileRevision("mobile-app-updated", ["config"]);
+    return res.json({ success: true, data: result.data });
+  });
+
+  app.post("/api/admin/mobile-app/links", requireAdminAuth, async (req, res) => {
+    const result = addMobileAppLink(req.body || {});
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    await bumpMobileRevision("mobile-app-updated", ["config"]);
+    return res.json({ success: true, link: result.link, data: result.config });
+  });
+
+  app.delete("/api/admin/mobile-app/links/:id", requireAdminAuth, async (req, res) => {
+    const result = deleteMobileAppLink(req.params.id);
+    if (result.ok) {
+      await bumpMobileRevision("mobile-app-updated", ["config"]);
+    }
+    return res.json({ success: result.ok, data: result.config });
+  });
+
+  app.post(
+    "/api/admin/mobile-app/upload",
+    requireAdminAuth,
+    express.raw({ type: () => true, limit: "52mb" }),
+    async (req, res) => {
+      try {
+        const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const rawNameHeader = String(req.headers["x-file-name"] || "mobil-dosya.bin");
+        let decodedName = rawNameHeader;
+        try {
+          decodedName = decodeURIComponent(rawNameHeader);
+        } catch {
+          decodedName = rawNameHeader;
+        }
+        const platform = String(req.headers["x-file-platform"] || "all") as MobilePlatformTag;
+        const rawVersion = String(req.headers["x-file-version"] || "");
+        const rawNotes = String(req.headers["x-file-notes"] || "");
+        let decodedNotes = rawNotes;
+        try {
+          decodedNotes = decodeURIComponent(rawNotes);
+        } catch {
+          decodedNotes = rawNotes;
+        }
+
+        const result = saveMobileAppUploadedFile({
+          originalName: decodedName,
+          mimeType: String(req.headers["content-type"] || "application/octet-stream"),
+          buffer,
+          platform,
+          version: rawVersion,
+          notes: decodedNotes,
+        });
+        if (!result.ok) {
+          return res.status(400).json({ success: false, error: result.error });
+        }
+        await bumpMobileRevision("mobile-app-updated", ["config"]);
+        return res.json({ success: true, file: result.file, data: result.config });
+      } catch (err: any) {
+        return res.status(500).json({
+          success: false,
+          error: err?.message || "Dosya yükleme sırasında hata oluştu.",
+        });
+      }
+    }
+  );
+
+  app.delete("/api/admin/mobile-app/files/:id", requireAdminAuth, async (req, res) => {
+    const result = deleteMobileAppUploadedFile(req.params.id);
+    if (result.ok) {
+      await bumpMobileRevision("mobile-app-updated", ["config"]);
+    }
+    return res.json({ success: result.ok, data: result.config });
   });
 
   // --- Vite Dev Middleware or Production Static with Server-Side SEO HTML Rendering ---

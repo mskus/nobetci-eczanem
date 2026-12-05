@@ -38,6 +38,7 @@ function Router() {
           <Route path="/de" component={Home} />
           <Route path="/ru" component={Home} />
           <Route path="/ar" component={Home} />
+          <Route path="/fr" component={Home} />
 
           {/* 5-Language Tourist Pharmacy & Medicine Equivalents Guide */}
           <Route path="/turist-ilac-muadilleri-rehberi" component={TouristMedicineGuide} />

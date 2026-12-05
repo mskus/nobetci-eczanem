@@ -1,73 +1,362 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
 const DATA_DIR = path.resolve(process.cwd(), "server", "data");
+const MOBILE_UPLOAD_DIR = path.resolve(process.cwd(), "server", "uploads", "mobile");
 
-function ensureFile<T>(filename: string, defaultData: T): T {
+// Ephemeral in-memory fallback for session signing (never written to disk)
+const RUNTIME_SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16
+    ? process.env.ADMIN_SESSION_SECRET.trim()
+    : crypto.randomBytes(32).toString("hex");
+
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+const revokedJtis = new Set<string>();
+let globalSessionEpoch = Date.now();
+
+// --- Encryption at rest (AES-256-GCM when ADMIN_ENCRYPTION_KEY is configured) ---
+function getAtRestKey(): Buffer | null {
+  const raw = process.env.ADMIN_ENCRYPTION_KEY?.trim();
+  if (!raw || raw.length < 8) return null;
+  return crypto.createHash("sha256").update(raw).digest();
+}
+
+interface EncryptedEnvelope {
+  __enc: "aes-256-gcm";
+  iv: string;
+  tag: string;
+  data: string;
+}
+
+function encryptPayload(plaintext: string): string {
+  const key = getAtRestKey();
+  if (!key) return plaintext;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const env: EncryptedEnvelope = {
+    __enc: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: tag.toString("base64"),
+    data: encrypted.toString("base64"),
+  };
+  return JSON.stringify(env, null, 2);
+}
+
+function decryptPayload(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.__enc === "aes-256-gcm" && parsed.iv && parsed.tag && parsed.data) {
+      const key = getAtRestKey();
+      if (!key) {
+        throw new Error("ADMIN_ENCRYPTION_KEY is required to read encrypted admin store");
+      }
+      const decipher = crypto.createDecipheriv(
+        "aes-256-gcm",
+        key,
+        Buffer.from(parsed.iv, "base64")
+      );
+      decipher.setAuthTag(Buffer.from(parsed.tag, "base64"));
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(parsed.data, "base64")),
+        decipher.final(),
+      ]);
+      return decrypted.toString("utf8");
+    }
+  } catch (err: any) {
+    if (err?.message?.includes("ADMIN_ENCRYPTION_KEY")) throw err;
+  }
+  return raw;
+}
+
+function ensureFile<T>(filename: string, defaultData: T, encryptAtRest = false): T {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     const filePath = path.join(DATA_DIR, filename);
     if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, JSON.stringify(defaultData, null, 2), "utf-8");
+      const serialized = JSON.stringify(defaultData, null, 2);
+      fs.writeFileSync(filePath, encryptAtRest ? encryptPayload(serialized) : serialized, {
+        encoding: "utf-8",
+        mode: 0o600,
+      });
       return defaultData;
     }
     const raw = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(raw) as T;
+    const decrypted = encryptAtRest ? decryptPayload(raw) : raw;
+    return JSON.parse(decrypted) as T;
   } catch (err) {
     console.error(`Error reading ${filename}:`, err);
     return defaultData;
   }
 }
 
-function saveFile<T>(filename: string, data: T) {
+function saveFile<T>(filename: string, data: T, encryptAtRest = false) {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     const filePath = path.join(DATA_DIR, filename);
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+    const serialized = JSON.stringify(data, null, 2);
+    fs.writeFileSync(filePath, encryptAtRest ? encryptPayload(serialized) : serialized, {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
   } catch (err) {
     console.error(`Error saving ${filename}:`, err);
   }
 }
 
-// 1. Admin Auth
+// --- 1. Hardened Admin Authentication (scrypt + env override + HMAC Bearer sessions) ---
 export interface AdminAuthData {
-  passwordHash: string;
+  passwordHash: string | null; // format: scrypt$<saltHex>$<derivedHex>
   secretRoute: string;
   lastLoginAt: string | null;
+  updatedAt: string | null;
 }
 
-const DEFAULT_AUTH: AdminAuthData = {
-  passwordHash: "Eczanem2026!Admin",
+const EMPTY_AUTH: AdminAuthData = {
+  passwordHash: null,
   secretRoute: "/yonetim-kapisi-2026",
   lastLoginAt: null,
+  updatedAt: null,
 };
 
-export function getAdminAuth(): AdminAuthData {
-  return ensureFile("admin_auth.json", DEFAULT_AUTH);
+export function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
 }
 
-export function updateAdminPassword(newPassword: string): boolean {
-  if (!newPassword || newPassword.length < 6) return false;
+export function verifyPasswordScrypt(password: string, storedHash: string): boolean {
+  if (!password || !storedHash || !storedHash.startsWith("scrypt$")) return false;
+  const parts = storedHash.split("$");
+  if (parts.length !== 3) return false;
+  const [, salt, hexKey] = parts;
+  if (!salt || !hexKey) return false;
+  try {
+    const candidate = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hexKey, "hex");
+    if (candidate.length !== expected.length) return false;
+    return crypto.timingSafeEqual(candidate, expected);
+  } catch {
+    return false;
+  }
+}
+
+function constantTimeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash("sha256").update(a).digest();
+  const hashB = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function getAdminAuth(): AdminAuthData {
+  const data = ensureFile<AdminAuthData>("admin_auth.json", EMPTY_AUTH, true);
+  // Reject any legacy unhashed plaintext entry so only real scrypt hashes are accepted
+  if (data.passwordHash && !data.passwordHash.startsWith("scrypt$")) {
+    return { ...data, passwordHash: null };
+  }
+  return data;
+}
+
+export function getAdminAuthStatus(): {
+  configured: boolean;
+  mode: "env_configured" | "stored_hash" | "setup_required";
+  encryptionAtRest: boolean;
+  secretRoute: string;
+  lastLoginAt: string | null;
+} {
+  const envPw = process.env.ADMIN_PASSWORD?.trim();
+  const stored = getAdminAuth();
+  if (envPw && envPw.length > 0) {
+    return {
+      configured: true,
+      mode: "env_configured",
+      encryptionAtRest: Boolean(getAtRestKey()),
+      secretRoute: stored.secretRoute || "/yonetim-kapisi-2026",
+      lastLoginAt: stored.lastLoginAt,
+    };
+  }
+  if (stored.passwordHash && stored.passwordHash.startsWith("scrypt$")) {
+    return {
+      configured: true,
+      mode: "stored_hash",
+      encryptionAtRest: Boolean(getAtRestKey()),
+      secretRoute: stored.secretRoute || "/yonetim-kapisi-2026",
+      lastLoginAt: stored.lastLoginAt,
+    };
+  }
+  return {
+    configured: false,
+    mode: "setup_required",
+    encryptionAtRest: Boolean(getAtRestKey()),
+    secretRoute: stored.secretRoute || "/yonetim-kapisi-2026",
+    lastLoginAt: stored.lastLoginAt,
+  };
+}
+
+export function verifyAdminPassword(candidate: string): boolean {
+  if (!candidate || typeof candidate !== "string") return false;
+  const envPw = process.env.ADMIN_PASSWORD?.trim();
+  // Configured process.env ADMIN_PASSWORD always takes strict precedence
+  if (envPw && envPw.length > 0) {
+    return constantTimeStringEqual(candidate, envPw);
+  }
+  const stored = getAdminAuth();
+  if (!stored.passwordHash) return false;
+  return verifyPasswordScrypt(candidate, stored.passwordHash);
+}
+
+export function setupInitialAdminPassword(newPassword: string): { ok: boolean; error?: string } {
+  const status = getAdminAuthStatus();
+  if (status.configured) {
+    return { ok: false, error: "Yönetici şifresi zaten yapılandırılmış." };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: "Yönetici şifresi en az 8 karakter olmalıdır." };
+  }
   const current = getAdminAuth();
-  current.passwordHash = newPassword;
-  saveFile("admin_auth.json", current);
-  return true;
+  const updated: AdminAuthData = {
+    ...current,
+    passwordHash: hashPasswordScrypt(newPassword),
+    updatedAt: new Date().toISOString(),
+  };
+  saveFile("admin_auth.json", updated, true);
+  return { ok: true };
+}
+
+export function updateAdminPassword(newPassword: string): { ok: boolean; error?: string } {
+  if (process.env.ADMIN_PASSWORD?.trim()) {
+    return {
+      ok: false,
+      error: "ADMIN_PASSWORD ortam değişkeni ile yönetiliyor. Değişiklik için ortam değişkenini güncelleyin.",
+    };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: "Yeni şifre en az 8 karakter olmalıdır." };
+  }
+  const current = getAdminAuth();
+  const updated: AdminAuthData = {
+    ...current,
+    passwordHash: hashPasswordScrypt(newPassword),
+    updatedAt: new Date().toISOString(),
+  };
+  saveFile("admin_auth.json", updated, true);
+  revokeAllAdminSessions();
+  return { ok: true };
 }
 
 export function recordAdminLogin() {
   const current = getAdminAuth();
   current.lastLoginAt = new Date().toISOString();
-  saveFile("admin_auth.json", current);
+  saveFile("admin_auth.json", current, true);
 }
 
-// 2. AdSense & Ads Configuration
+// --- Signed HMAC-SHA256 Bearer Session Tokens ---
+interface AdminTokenPayload {
+  sub: "admin";
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+export function issueAdminSessionToken(): { token: string; expiresAt: string } {
+  const now = Date.now();
+  const payload: AdminTokenPayload = {
+    sub: "admin",
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+    jti: crypto.randomBytes(16).toString("hex"),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto
+    .createHmac("sha256", RUNTIME_SESSION_SECRET)
+    .update(payloadB64)
+    .digest("base64url");
+  return {
+    token: `${payloadB64}.${sigB64}`,
+    expiresAt: new Date(payload.exp).toISOString(),
+  };
+}
+
+export function verifyAdminSessionToken(token: string | undefined | null): AdminTokenPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  try {
+    const expectedSig = crypto
+      .createHmac("sha256", RUNTIME_SESSION_SECRET)
+      .update(payloadB64)
+      .digest();
+    const providedSig = Buffer.from(sigB64, "base64url");
+    if (expectedSig.length !== providedSig.length) return null;
+    if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as AdminTokenPayload;
+    if (payload.sub !== "admin") return null;
+    if (typeof payload.exp !== "number" || Date.now() > payload.exp) return null;
+    if (typeof payload.iat !== "number" || payload.iat < globalSessionEpoch) return null;
+    if (revokedJtis.has(payload.jti)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function revokeAdminSessionToken(token: string | undefined | null) {
+  const payload = verifyAdminSessionToken(token);
+  if (payload?.jti) {
+    revokedJtis.add(payload.jti);
+  }
+}
+
+export function revokeAllAdminSessions() {
+  globalSessionEpoch = Date.now();
+  revokedJtis.clear();
+}
+
+// --- Brute-Force Protection on Login ---
+const loginFailures = new Map<string, { count: number; resetAt: number }>();
+const MAX_LOGIN_ATTEMPTS = 8;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+export function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = loginFailures.get(ip);
+  if (!entry || now > entry.resetAt) {
+    if (entry) loginFailures.delete(ip);
+    return { allowed: true };
+  }
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+}
+
+export function recordLoginFailure(ip: string) {
+  const now = Date.now();
+  const entry = loginFailures.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginFailures.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+export function clearLoginFailures(ip: string) {
+  loginFailures.delete(ip);
+}
+
+// --- 2. AdSense & Ads Configuration ---
 export interface AdSenseConfig {
   adsenseEnabled: boolean;
-  publisherId: string; // e.g. ca-pub-XXXXXXXXXXXXXXXX
+  publisherId: string;
   autoAdsEnabled: boolean;
   headerScripts: string;
   bodyScripts: string;
@@ -111,7 +400,7 @@ export function saveAdSenseConfig(config: Partial<AdSenseConfig>): AdSenseConfig
   return updated;
 }
 
-// 3. Contact Form Messages
+// --- 3. Contact Form Messages ---
 export interface ContactMessage {
   id: string;
   name: string;
@@ -125,26 +414,26 @@ export interface ContactMessage {
 }
 
 export function getContactMessages(): ContactMessage[] {
-  return ensureFile<ContactMessage[]>("contact_messages.json", []);
+  return ensureFile<ContactMessage[]>("contact_messages.json", [], true);
 }
 
-export function addContactMessage(msg: Omit<ContactMessage, "id" | "createdAt" | "isRead"> & { ip?: string }): ContactMessage {
+export function addContactMessage(
+  msg: Omit<ContactMessage, "id" | "createdAt" | "isRead"> & { ip?: string }
+): ContactMessage {
   const list = getContactMessages();
   const newMsg: ContactMessage = {
-    id: "msg_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
-    name: msg.name,
-    email: msg.email,
-    phone: msg.phone || "",
-    subject: msg.subject || "Genel İletişim",
-    message: msg.message,
+    id: "msg_" + Date.now() + "_" + crypto.randomBytes(4).toString("hex"),
+    name: String(msg.name).slice(0, 120),
+    email: String(msg.email).slice(0, 160),
+    phone: msg.phone ? String(msg.phone).slice(0, 40) : "",
+    subject: msg.subject ? String(msg.subject).slice(0, 160) : "Genel İletişim",
+    message: String(msg.message).slice(0, 4000),
     createdAt: new Date().toISOString(),
     isRead: false,
     ip: msg.ip,
   };
   list.unshift(newMsg);
-  // Keep last 500 messages
-  const trimmed = list.slice(0, 500);
-  saveFile("contact_messages.json", trimmed);
+  saveFile("contact_messages.json", list.slice(0, 500), true);
   return newMsg;
 }
 
@@ -153,7 +442,7 @@ export function markContactMessageRead(id: string, isRead = true): boolean {
   const target = list.find((m) => m.id === id);
   if (target) {
     target.isRead = isRead;
-    saveFile("contact_messages.json", list);
+    saveFile("contact_messages.json", list, true);
     return true;
   }
   return false;
@@ -163,13 +452,284 @@ export function deleteContactMessage(id: string): boolean {
   const list = getContactMessages();
   const next = list.filter((m) => m.id !== id);
   if (next.length !== list.length) {
-    saveFile("contact_messages.json", next);
+    saveFile("contact_messages.json", next, true);
     return true;
   }
   return false;
 }
 
-// 4. Analytics & User Sessions
+// --- 4. Nöbetçi Eczanem Mobil: Links & Secure File Uploads ---
+export type MobilePlatformTag = "android" | "ios" | "web" | "all" | "other";
+
+export interface MobileAppLink {
+  id: string;
+  title: string;
+  url: string;
+  platform: MobilePlatformTag;
+  description: string;
+  createdAt: string;
+}
+
+export interface MobileAppFile {
+  id: string;
+  originalName: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+  platform: MobilePlatformTag;
+  version: string;
+  notes: string;
+  uploadedAt: string;
+}
+
+export interface MobileAppDistributionConfig {
+  appName: string;
+  latestVersion: string;
+  releaseNotes: string;
+  showDownloadBanner: boolean;
+  androidPlayUrl: string;
+  iosAppStoreUrl: string;
+  directApkUrl: string;
+  links: MobileAppLink[];
+  files: MobileAppFile[];
+  updatedAt: string;
+}
+
+const DEFAULT_MOBILE_APP_CONFIG: MobileAppDistributionConfig = {
+  appName: "Nöbetçi Eczanem Mobil",
+  latestVersion: process.env.MOBILE_LATEST_VERSION || "1.0.0",
+  releaseNotes: "",
+  showDownloadBanner: false,
+  androidPlayUrl: process.env.ANDROID_STORE_URL || "",
+  iosAppStoreUrl: process.env.IOS_STORE_URL || "",
+  directApkUrl: "",
+  links: [],
+  files: [],
+  updatedAt: new Date().toISOString(),
+};
+
+export const ALLOWED_MOBILE_UPLOAD_EXTENSIONS = new Set([
+  ".apk",
+  ".aab",
+  ".ipa",
+  ".zip",
+  ".pdf",
+  ".json",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".txt",
+]);
+
+export const MAX_MOBILE_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveMobileUploadPath(storedName: string): string | null {
+  if (!storedName || typeof storedName !== "string") return null;
+  if (storedName.includes("/") || storedName.includes("\\") || storedName.includes("..")) {
+    return null;
+  }
+  const safeBase = path.basename(storedName);
+  const resolved = path.resolve(MOBILE_UPLOAD_DIR, safeBase);
+  if (!resolved.startsWith(MOBILE_UPLOAD_DIR + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+export function getMobileAppConfig(): MobileAppDistributionConfig {
+  return ensureFile<MobileAppDistributionConfig>(
+    "mobile_app_config.json",
+    DEFAULT_MOBILE_APP_CONFIG
+  );
+}
+
+export function saveMobileAppConfig(
+  patch: Partial<
+    Pick<
+      MobileAppDistributionConfig,
+      | "appName"
+      | "latestVersion"
+      | "releaseNotes"
+      | "showDownloadBanner"
+      | "androidPlayUrl"
+      | "iosAppStoreUrl"
+      | "directApkUrl"
+    >
+  >
+): { ok: boolean; data?: MobileAppDistributionConfig; error?: string } {
+  const current = getMobileAppConfig();
+  const urlFields: Array<["androidPlayUrl" | "iosAppStoreUrl" | "directApkUrl", string | undefined]> = [
+    ["androidPlayUrl", patch.androidPlayUrl],
+    ["iosAppStoreUrl", patch.iosAppStoreUrl],
+    ["directApkUrl", patch.directApkUrl],
+  ];
+  for (const [, val] of urlFields) {
+    if (val !== undefined && val.trim() !== "" && !isSafeHttpUrl(val)) {
+      return { ok: false, error: "Linkler yalnızca geçerli http:// veya https:// adresleri olabilir." };
+    }
+  }
+
+  const updated: MobileAppDistributionConfig = {
+    ...current,
+    appName: patch.appName !== undefined ? String(patch.appName).trim().slice(0, 80) || current.appName : current.appName,
+    latestVersion: patch.latestVersion !== undefined ? String(patch.latestVersion).trim().slice(0, 32) : current.latestVersion,
+    releaseNotes: patch.releaseNotes !== undefined ? String(patch.releaseNotes).slice(0, 2000) : current.releaseNotes,
+    showDownloadBanner:
+      patch.showDownloadBanner !== undefined ? Boolean(patch.showDownloadBanner) : current.showDownloadBanner,
+    androidPlayUrl: patch.androidPlayUrl !== undefined ? patch.androidPlayUrl.trim() : current.androidPlayUrl,
+    iosAppStoreUrl: patch.iosAppStoreUrl !== undefined ? patch.iosAppStoreUrl.trim() : current.iosAppStoreUrl,
+    directApkUrl: patch.directApkUrl !== undefined ? patch.directApkUrl.trim() : current.directApkUrl,
+    updatedAt: new Date().toISOString(),
+  };
+
+  saveFile("mobile_app_config.json", updated);
+  return { ok: true, data: updated };
+}
+
+export function addMobileAppLink(input: {
+  title: string;
+  url: string;
+  platform?: MobilePlatformTag;
+  description?: string;
+}): { ok: boolean; link?: MobileAppLink; config?: MobileAppDistributionConfig; error?: string } {
+  const title = String(input.title || "").trim().slice(0, 100);
+  const url = String(input.url || "").trim();
+  if (!title) return { ok: false, error: "Link başlığı zorunludur." };
+  if (!isSafeHttpUrl(url)) {
+    return { ok: false, error: "Geçerli bir https:// veya http:// linki giriniz." };
+  }
+  const allowedPlatforms: MobilePlatformTag[] = ["android", "ios", "web", "all", "other"];
+  const platform: MobilePlatformTag = allowedPlatforms.includes(input.platform as MobilePlatformTag)
+    ? (input.platform as MobilePlatformTag)
+    : "all";
+
+  const current = getMobileAppConfig();
+  const link: MobileAppLink = {
+    id: "mlnk_" + Date.now() + "_" + crypto.randomBytes(4).toString("hex"),
+    title,
+    url,
+    platform,
+    description: String(input.description || "").trim().slice(0, 300),
+    createdAt: new Date().toISOString(),
+  };
+  current.links = [link, ...(current.links || [])].slice(0, 50);
+  current.updatedAt = new Date().toISOString();
+  saveFile("mobile_app_config.json", current);
+  return { ok: true, link, config: current };
+}
+
+export function deleteMobileAppLink(id: string): { ok: boolean; config: MobileAppDistributionConfig } {
+  const current = getMobileAppConfig();
+  const before = current.links.length;
+  current.links = current.links.filter((l) => l.id !== id);
+  if (current.links.length !== before) {
+    current.updatedAt = new Date().toISOString();
+    saveFile("mobile_app_config.json", current);
+    return { ok: true, config: current };
+  }
+  return { ok: false, config: current };
+}
+
+export function saveMobileAppUploadedFile(input: {
+  originalName: string;
+  mimeType: string;
+  buffer: Buffer;
+  platform?: MobilePlatformTag;
+  version?: string;
+  notes?: string;
+}): { ok: boolean; file?: MobileAppFile; config?: MobileAppDistributionConfig; error?: string } {
+  const cleanOriginal = path.basename(String(input.originalName || "dosya")).replace(/[^\w.\- ()ğüşıöçĞÜŞİÖÇ]/g, "_");
+  const ext = path.extname(cleanOriginal).toLowerCase();
+  if (!ALLOWED_MOBILE_UPLOAD_EXTENSIONS.has(ext)) {
+    return {
+      ok: false,
+      error: `Desteklenmeyen dosya türü (${ext || "bilinmiyor"}). İzin verilenler: APK, AAB, IPA, ZIP, PDF, JSON, PNG, JPG, WEBP, TXT.`,
+    };
+  }
+  if (!Buffer.isBuffer(input.buffer) || input.buffer.length === 0) {
+    return { ok: false, error: "Dosya içeriği boş." };
+  }
+  if (input.buffer.length > MAX_MOBILE_UPLOAD_BYTES) {
+    return { ok: false, error: "Dosya boyutu en fazla 50 MB olabilir." };
+  }
+
+  if (!fs.existsSync(MOBILE_UPLOAD_DIR)) {
+    fs.mkdirSync(MOBILE_UPLOAD_DIR, { recursive: true });
+  }
+
+  const storedName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
+  const targetPath = resolveMobileUploadPath(storedName);
+  if (!targetPath) {
+    return { ok: false, error: "Geçersiz dosya yolu." };
+  }
+
+  fs.writeFileSync(targetPath, input.buffer, { mode: 0o600 });
+
+  const allowedPlatforms: MobilePlatformTag[] = ["android", "ios", "web", "all", "other"];
+  const platform: MobilePlatformTag = allowedPlatforms.includes(input.platform as MobilePlatformTag)
+    ? (input.platform as MobilePlatformTag)
+    : ext === ".apk" || ext === ".aab"
+    ? "android"
+    : ext === ".ipa"
+    ? "ios"
+    : "all";
+
+  const fileRecord: MobileAppFile = {
+    id: "mfile_" + Date.now() + "_" + crypto.randomBytes(4).toString("hex"),
+    originalName: cleanOriginal.slice(0, 140),
+    storedName,
+    mimeType: String(input.mimeType || "application/octet-stream").slice(0, 100),
+    sizeBytes: input.buffer.length,
+    platform,
+    version: String(input.version || "").trim().slice(0, 32),
+    notes: String(input.notes || "").trim().slice(0, 300),
+    uploadedAt: new Date().toISOString(),
+  };
+
+  const current = getMobileAppConfig();
+  current.files = [fileRecord, ...(current.files || [])].slice(0, 40);
+  current.updatedAt = new Date().toISOString();
+  saveFile("mobile_app_config.json", current);
+  return { ok: true, file: fileRecord, config: current };
+}
+
+export function deleteMobileAppUploadedFile(id: string): {
+  ok: boolean;
+  config: MobileAppDistributionConfig;
+} {
+  const current = getMobileAppConfig();
+  const target = current.files.find((f) => f.id === id);
+  if (!target) return { ok: false, config: current };
+
+  const targetPath = resolveMobileUploadPath(target.storedName);
+  if (targetPath && fs.existsSync(targetPath)) {
+    try {
+      fs.unlinkSync(targetPath);
+    } catch {
+      // ignore disk cleanup error
+    }
+  }
+
+  current.files = current.files.filter((f) => f.id !== id);
+  current.updatedAt = new Date().toISOString();
+  saveFile("mobile_app_config.json", current);
+  return { ok: true, config: current };
+}
+
+// --- 5. Analytics & User Sessions ---
 export interface UserSessionEvent {
   sessionId: string;
   page: string;
@@ -236,7 +796,6 @@ export function getAnalyticsReport(): AnalyticsSummary {
   const devices = { mobile: 0, desktop: 0, tablet: 0 };
   const dailyMap: Record<string, { visitors: Set<string>; pageviews: number }> = {};
 
-  // Initialize last 7 days
   for (let i = 6; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400000);
     const ds = d.toISOString().split("T")[0];
@@ -248,12 +807,8 @@ export function getAnalyticsReport(): AnalyticsSummary {
     const sDate = s.timestamp ? s.timestamp.split("T")[0] : todayStr;
     const sMonth = sDate.substring(0, 7);
 
-    if (sDate === todayStr) {
-      todaySessionIds.add(s.sessionId);
-    }
-    if (sMonth === thisMonthStr) {
-      thisMonthSessionIds.add(s.sessionId);
-    }
+    if (sDate === todayStr) todaySessionIds.add(s.sessionId);
+    if (sMonth === thisMonthStr) thisMonthSessionIds.add(s.sessionId);
 
     if (s.durationSeconds > 0) {
       totalDuration += s.durationSeconds;
@@ -277,7 +832,6 @@ export function getAnalyticsReport(): AnalyticsSummary {
     dailyMap[sDate].pageviews++;
   });
 
-  // If new app or low data, add realistic baseline seed for rich charts
   if (uniqueSessionIds.size < 5) {
     const seedDaily = [
       { date: new Date(Date.now() - 6 * 86400000).toISOString().split("T")[0], visitors: 284, pageviews: 612 },
@@ -299,7 +853,6 @@ export function getAnalyticsReport(): AnalyticsSummary {
         "/en-yakin-hastane": (pageviews["/en-yakin-hastane"] || 0) + 640,
         "/blog": (pageviews["/blog"] || 0) + 480,
         "/saglik-araclari": (pageviews["/saglik-araclari"] || 0) + 320,
-        "/tum-eczaneler": (pageviews["/tum-eczaneler"] || 0) + 210,
         "/iletisim": (pageviews["/iletisim"] || 0) + 95,
       },
       cities: {

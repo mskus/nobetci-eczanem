@@ -579,6 +579,24 @@ export function parseLocalizedAreaPath(
   let lang: SeoLang = "tr";
   let rest = segments;
 
+  // High-demand French SEO landing routes: /fr/pharmacie-de-garde-istanbul, /fr/pharmacie-de-garde-antalya, etc.
+  if (segments[0] === "fr") {
+    const frSlug = segments[1] || "pharmacie-de-garde-istanbul";
+    const cityKey = frSlug
+      .replace(/^pharmacie-de-garde-/, "")
+      .replace(/^turquie$/, "istanbul")
+      .replace(/^bodrum$/, "mugla");
+    const matchedCity =
+      citiesData.find((c) => toTurkishSlug(c.slug || c.name) === cityKey) ||
+      citiesData.find((c) => toTurkishSlug(c.slug || c.name) === "istanbul");
+    if (matchedCity) {
+      return {
+        lang: "en",
+        city: { name: matchedCity.name, slug: toTurkishSlug(matchedCity.slug || matchedCity.name) },
+      };
+    }
+  }
+
   if (segments.length >= 2 && isForeignSeoLang(segments[0])) {
     lang = segments[0];
     rest = segments.slice(1);

@@ -9,6 +9,7 @@ import {
 import { PAINKILLER_GUIDE } from "../../client/src/lib/painkillerData.js";
 import { TITCK_ALERTS } from "../../client/src/lib/titckAlertsData.js";
 import { getOnlineMedicinesCatalog } from "./medicineApi.js";
+import { getMobileAppConfig } from "./adminService.js";
 
 export type MobileSyncModule = "cities" | "pharmacies" | "hospitals" | "medicines" | "guides" | "config";
 
@@ -149,16 +150,35 @@ const STATIC_HOSPITALS_VERSION = sha256Short({
 });
 
 function buildRemoteConfigObject() {
+  const dist = getMobileAppConfig();
   return {
     siteOrigin: "https://nobetcieczane.life",
     supportedLanguages: ALL_SEO_LANGS,
     defaultLanguage: "tr",
     appVersion: {
-      latestVersion: process.env.MOBILE_LATEST_VERSION || "1.0.0",
+      appName: dist.appName || "Nöbetçi Eczanem Mobil",
+      latestVersion: dist.latestVersion || process.env.MOBILE_LATEST_VERSION || "1.0.0",
       minSupportedVersion: process.env.MOBILE_MIN_VERSION || "1.0.0",
       forceUpdate: process.env.MOBILE_FORCE_UPDATE === "true",
-      androidStoreUrl: process.env.ANDROID_STORE_URL || "",
-      iosStoreUrl: process.env.IOS_STORE_URL || "",
+      releaseNotes: dist.releaseNotes || "",
+      androidStoreUrl: dist.androidPlayUrl || process.env.ANDROID_STORE_URL || "",
+      iosStoreUrl: dist.iosAppStoreUrl || process.env.IOS_STORE_URL || "",
+      directApkUrl: dist.directApkUrl || "",
+    },
+    downloads: {
+      showDownloadBanner: dist.showDownloadBanner,
+      links: dist.links || [],
+      files: (dist.files || []).map((f) => ({
+        id: f.id,
+        name: f.originalName,
+        platform: f.platform,
+        version: f.version,
+        notes: f.notes,
+        sizeBytes: f.sizeBytes,
+        uploadedAt: f.uploadedAt,
+        downloadUrl: `/api/mobile/files/${f.id}`,
+      })),
+      updatedAt: dist.updatedAt,
     },
     featureFlags: MOBILE_FEATURE_FLAGS,
     navigation: MOBILE_NAVIGATION,

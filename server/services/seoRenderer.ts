@@ -552,23 +552,28 @@ function buildLocalizedAreaSeoCopy(
   localCity: string,
   localDistrict: string | null,
   todayLabel: string,
-  count: number
+  count: number,
+  rawDistrictTr?: string | null
 ): { title: string; description: string; h1: string; faqQ1: string; faqA1: string; faqQ2: string; faqA2: string } {
   const areaLabel = localDistrict ? `${localDistrict}, ${localCity}` : localCity;
   const countStr = count > 0 ? ` (${count})` : "";
+  const arDistrictHybrid =
+    localDistrict && rawDistrictTr && rawDistrictTr !== localDistrict
+      ? `${rawDistrictTr} (${localDistrict})`
+      : localDistrict;
 
   switch (lang) {
     case "en":
       return {
         title: localDistrict
-          ? `${localDistrict} Pharmacy on Duty – ${localCity} 24/7 Open`
-          : `${localCity} Pharmacy on Duty – 24/7 Open Pharmacies Today`,
-        description: `Verified 24/7 open pharmacies on duty (Nöbetçi Eczane) in ${areaLabel}${countStr} for ${todayLabel}. Live GPS map, phone numbers & Google Maps directions.`,
-        h1: `${areaLabel} – 24/7 Pharmacy on Duty (Nöbetçi Eczane) · ${todayLabel}`,
-        faqQ1: `What hours are pharmacies on duty (Nöbetçi Eczane) open in ${areaLabel}?`,
-        faqA1: `On-duty pharmacies in ${areaLabel} stay open all night from 19:00 until 09:00 the next morning, and 24 hours on Sundays and public holidays.`,
-        faqQ2: `Can tourists buy medicine at a Nöbetçi Eczane in ${areaLabel}?`,
-        faqA2: `Yes, tourists can buy over-the-counter medicines (painkillers, cold, allergy, sunburn) directly. Antibiotics strictly require a Turkish doctor's prescription.`,
+          ? `${localDistrict} Pharmacy Open Now – ${localCity} 24 Hour Pharmacy`
+          : `${localCity} Pharmacy Open Now – 24 Hour Turkey Pharmacies`,
+        description: `Official verified 24 hour pharmacy open now (Nöbetçi Eczane) in ${areaLabel}${countStr} for ${todayLabel}. Live Turkey pharmacies map, phone numbers & instant Google Maps directions.`,
+        h1: `${areaLabel} – 24 Hour Pharmacy Open Now (Nöbetçi Eczane) · ${todayLabel}`,
+        faqQ1: `Which 24 hour pharmacy is open now (Nöbetçi Eczane) in ${areaLabel}?`,
+        faqA1: `Verified on-duty Turkey pharmacies in ${areaLabel} stay open all night from 19:00 until 09:00 the next morning, and 24 hours on Sundays and public holidays.`,
+        faqQ2: `Can tourists buy medicine at a 24 hour pharmacy in ${areaLabel}?`,
+        faqA2: `Yes, tourists can buy over-the-counter medicines (painkillers, cold, allergy, sunburn) directly at any open pharmacy in ${areaLabel}. Antibiotics strictly require a Turkish doctor's prescription.`,
       };
     case "de":
       return {
@@ -596,24 +601,24 @@ function buildLocalizedAreaSeoCopy(
       };
     case "ar":
       return {
-        title: localDistrict
-          ? `صيدلية مناوبة ${localDistrict} – ${localCity} مفتوحة 24 ساعة`
-          : `صيدليات مناوبة ${localCity} – أقرب صيدلية مفتوحة اليوم`,
-        description: `قائمة الصيدليات المناوبة المفتوحة الآن على مدار 24 ساعة في ${areaLabel}${countStr} بتاريخ ${todayLabel}. خريطة مباشرة، أرقام الهاتف واتجاهات خرائط جوجل.`,
-        h1: `صيدليات مناوبة في ${areaLabel} (مفتوحة 24 ساعة) – ${todayLabel}`,
-        faqQ1: `ما هي ساعات عمل الصيدليات المناوبة في ${areaLabel}؟`,
-        faqA1: `تعمل الصيدليات المناوبة (Nöbetçi Eczane) في ${areaLabel} طوال الليل من الساعة 19:00 مساءً حتى 09:00 صباحاً، وتعمل 24 ساعة أيام الأحد والعطلات الرسمية.`,
-        faqQ2: `هل يمكن للسياح شراء الأدوية من الصيدليات في ${areaLabel}؟`,
-        faqA2: `نعم، تتوفر المسكنات وأدوية البرد والحساسية والمعدة بدون وصفة، بينما تُمنع المضادات الحيوية نهائياً بدون وصفة طبيب داخل تركيا.`,
+        title: arDistrictHybrid
+          ? `${localCity} ${arDistrictHybrid} صيدلية مناوبة – صيدليات تركيا اون لاين 24 ساعة`
+          : `${localCity} صيدلية مناوبة – صيدليات تركيا اون لاين مفتوحة الآن`,
+        description: `صيدليات تركيا اون لاين: قائمة الصيدليات المناوبة المفتوحة الآن 24 ساعة في ${arDistrictHybrid ? `${localCity} ${arDistrictHybrid}` : localCity}${countStr} بتاريخ ${todayLabel}. خريطة مباشرة، أرقام الهاتف واتجاهات خرائط جوجل.`,
+        h1: `${arDistrictHybrid ? `${localCity} ${arDistrictHybrid}` : localCity} صيدلية مناوبة مفتوحة الآن 24 ساعة – ${todayLabel}`,
+        faqQ1: `ما هي ساعات عمل صيدلية مناوبة في ${arDistrictHybrid ? `${localCity} ${arDistrictHybrid}` : localCity}؟`,
+        faqA1: `تعمل الصيدليات المناوبة (Nöbetçi Eczane) في ${arDistrictHybrid ? `${localCity} ${arDistrictHybrid}` : localCity} طوال الليل من 19:00 مساءً حتى 09:00 صباحاً، وتعمل 24 ساعة أيام الأحد والعطلات الرسمية عبر دليل صيدليات تركيا اون لاين.`,
+        faqQ2: `كيف أجد أقرب صيدلية مناوبة في ${arDistrictHybrid ? `${localCity} ${arDistrictHybrid}` : localCity}؟`,
+        faqA2: `يمكنك عبر موقع صيدليات تركيا اون لاين (Nöbetçi Eczanem) رؤية أقرب صيدلية مفتوحة الآن على الخريطة مع رقم الهاتف والاتجاهات المباشرة في خرائط جوجل.`,
       };
     case "tr":
     default:
       return {
         title: localDistrict
-          ? `${localDistrict} Nöbetçi Eczane – ${localCity} Bugün Açık`
-          : `${localCity} Nöbetçi Eczane – Bugün Açık Eczaneler`,
-        description: `${todayLabel} ${areaLabel} nöbetçi eczaneleri${countStr}. Güncel adres tarifi, telefon numarası ve tek tıkla Google Haritalar yol tarifi.`,
-        h1: `${areaLabel} Nöbetçi Eczaneleri – ${todayLabel} Bugün Açık Eczaneler`,
+          ? `${localDistrict} Nöbetçi Eczane – ${localCity} Bugün Açık Eczaneler`
+          : `${localCity} Nöbetçi Eczane – Bugün 7/24 Açık Eczaneler`,
+        description: `${todayLabel} ${areaLabel} nöbetçi eczane resmi listesi${countStr}. En yakın nöbetçi eczane adres tarifi, telefon numarası ve tek tıkla Google Haritalar yol tarifi.`,
+        h1: `${areaLabel} Nöbetçi Eczane Listesi – ${todayLabel} Bugün Açık Eczaneler`,
         faqQ1: `${areaLabel} nöbetçi eczaneleri saat kaça kadar açık?`,
         faqA1: `${areaLabel} nöbetçi eczaneleri akşam mesai bitiminden (19:00) ertesi sabah saat 09:00'a kadar kesintisiz açıktır. Pazar ve resmi tatillerde 24 saat hizmet verir.`,
         faqQ2: `${areaLabel} en yakın nöbetçi eczaneye nasıl gidilir?`,
@@ -652,14 +657,14 @@ export async function renderSeoHtml(params: {
     const todayLabel = formatTodayForLang(lang);
     const homeCopy: Record<SeoLang, { title: string; desc: string; h1: string }> = {
       tr: {
-        title: "Nöbetçi Eczane Bul – 81 İl Güncel Liste | Nöbetçi Eczanem",
-        desc: "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konumunuza en yakın nöbetçi eczaneyi canlı haritada görün, adres tarifi alın ve tek tıkla arayın.",
-        h1: "En Yakın Nöbetçi Eczane Bul – Türkiye 81 İl ve 973 İlçe Canlı Liste",
+        title: "Nöbetçi Eczane – En Yakın 7/24 Açık Eczane | Nöbetçi Eczanem",
+        desc: "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczane listesi. Konumunuza en yakın nöbetçi eczaneyi canlı haritada görün, adres tarifi alın ve tek tıkla arayın.",
+        h1: "Nöbetçi Eczane – Türkiye 81 İl ve 973 İlçe Canlı Liste",
       },
       en: {
-        title: "Pharmacy on Duty Turkey (Nöbetçi Eczane) – 24/7 Live Map",
-        desc: "Find the nearest 24/7 open pharmacy on duty (Nöbetçi Eczane) in Turkey across Istanbul, Antalya, Alanya, Bodrum, Izmir & all 81 provinces.",
-        h1: "24/7 Pharmacy on Duty in Turkey (Nöbetçi Eczane) – Live GPS Map",
+        title: "Pharmacy Open Now in Turkey – 24 Hour Turkey Pharmacies",
+        desc: "Find a verified 24 hour pharmacy open now (Nöbetçi Eczane) across Turkey pharmacies: Istanbul, Antalya, Alanya, Bodrum, Izmir & all 81 provinces with live GPS map.",
+        h1: "24 Hour Pharmacy Open Now in Turkey – Official Turkey Pharmacies Map",
       },
       de: {
         title: "Notdienst-Apotheke Türkei (Nöbetçi Eczane) – 24h Karte",
@@ -672,9 +677,9 @@ export async function renderSeoHtml(params: {
         h1: "Дежурные круглосуточные аптеки в Турции 24/7 (Nöbetçi Eczane)",
       },
       ar: {
-        title: "صيدلية مناوبة في تركيا 24 ساعة | أقرب صيدلية مفتوحة الآن",
-        desc: "ابحث عن أقرب صيدلية مناوبة مفتوحة الآن على مدار 24 ساعة في إسطنبول، أنطاليا، بورصة، طرابزون، صبنجة، يلوا وجميع ولايات تركيا الـ 81.",
-        h1: "أقرب صيدلية مناوبة مفتوحة الآن في تركيا (81 ولاية)",
+        title: "صيدليات تركيا اون لاين | صيدلية مناوبة مفتوحة الآن 24 ساعة",
+        desc: "دليل صيدليات تركيا اون لاين الرسمي: ابحث عن أقرب صيدلية مناوبة مفتوحة الآن 24 ساعة في إسطنبول، أنطاليا Kepez، بورصة، طرابزون، صبنجة، يلوا وجميع ولايات تركيا الـ 81.",
+        h1: "صيدليات تركيا اون لاين – أقرب صيدلية مناوبة مفتوحة الآن 24 ساعة",
       },
     };
 
@@ -718,6 +723,101 @@ export async function renderSeoHtml(params: {
         bodyHtml,
       }),
     };
+  }
+
+  // 1b. High-Demand French SEO Landing Pages (pharmacie de garde istanbul / turquie / antalya / izmir / bursa / bodrum)
+  const FRENCH_SEO_PAGES: Record<string, { cityName: string; citySlug: string; labelFr: string }> = {
+    "/fr": { cityName: "İstanbul", citySlug: "istanbul", labelFr: "Turquie & Istanbul" },
+    "/fr/pharmacie-de-garde-turquie": { cityName: "İstanbul", citySlug: "istanbul", labelFr: "Turquie" },
+    "/fr/pharmacie-de-garde-istanbul": { cityName: "İstanbul", citySlug: "istanbul", labelFr: "Istanbul" },
+    "/fr/pharmacie-de-garde-antalya": { cityName: "Antalya", citySlug: "antalya", labelFr: "Antalya" },
+    "/fr/pharmacie-de-garde-izmir": { cityName: "İzmir", citySlug: "izmir", labelFr: "Izmir" },
+    "/fr/pharmacie-de-garde-bursa": { cityName: "Bursa", citySlug: "bursa", labelFr: "Bursa" },
+    "/fr/pharmacie-de-garde-bodrum": { cityName: "Muğla", citySlug: "mugla", labelFr: "Bodrum (Mugla)" },
+  };
+  const frMatch = FRENCH_SEO_PAGES[cleanPath];
+  if (frMatch) {
+    const todayFr = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Istanbul",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(new Date());
+    const pharmacies = await fetchSsrPharmaciesWithTimeout(frMatch.cityName, frMatch.citySlug, undefined, 2500);
+    const title = `Pharmacie de Garde ${frMatch.labelFr} – Ouverte 24h/24 Aujourd'hui`;
+    const description = `Liste officielle des pharmacies de garde (Nöbetçi Eczane) ouvertes 24h/24 à ${frMatch.labelFr} le ${todayFr}. Carte GPS en direct, téléphone et itinéraire Google Maps.`;
+    const canonicalUrl = `${SITE_ORIGIN}${cleanPath}`;
+    const graph: unknown[] = [
+      {
+        "@type": "WebPage",
+        url: canonicalUrl,
+        name: title,
+        description,
+        inLanguage: "fr-FR",
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: `Comment trouver une pharmacie de garde ouverte 24h/24 à ${frMatch.labelFr} ?`,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: `Les pharmacies de garde (Nöbetçi Eczane) à ${frMatch.labelFr} restent ouvertes toute la nuit de 19h00 à 09h00 et 24h/24 le dimanche. Consultez la carte GPS en direct sur Nöbetçi Eczanem.`,
+            },
+          },
+        ],
+      },
+      ...(pharmacies.length > 0
+        ? [
+            {
+              "@type": "ItemList",
+              name: title,
+              numberOfItems: pharmacies.length,
+              itemListElement: pharmacies.slice(0, 25).map((p, idx) => ({
+                "@type": "ListItem",
+                position: idx + 1,
+                item: {
+                  "@type": "Pharmacy",
+                  name: p.name,
+                  telephone: p.phone || undefined,
+                  address: {
+                    "@type": "PostalAddress",
+                    streetAddress: p.address,
+                    addressLocality: p.district || frMatch.cityName,
+                    addressRegion: frMatch.cityName,
+                    addressCountry: "TR",
+                  },
+                },
+              })),
+            },
+          ]
+        : []),
+    ];
+
+    const bodyHtml = `<main>
+      <header>${buildCoreNavHtml("en")}</header>
+      <h1>Pharmacie de Garde ${escapeHtml(frMatch.labelFr)} – Ouverte Maintenant 24h/24 (${escapeHtml(todayFr)})</h1>
+      <p>${escapeHtml(description)}</p>
+      ${buildPharmacyListHtml(pharmacies, frMatch.labelFr, todayFr, "en")}
+      ${buildCityLinksHtml(citiesData, "en")}
+    </main>`;
+
+    let frHtml = replaceMetaTags(rawHtml, {
+      title,
+      description,
+      canonicalUrl,
+      lang: "en",
+      jsonLdGraph: graph,
+      bodyHtml,
+    });
+    frHtml = frHtml.replace(/<html\s+[^>]*>/i, `<html lang="fr" dir="ltr">`);
+    frHtml = frHtml.replace(
+      /<meta\s+property="og:locale"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:locale" content="fr_FR" />`
+    );
+
+    return { statusCode: 200, html: frHtml };
   }
 
   // 2. Multilingual Tourist Pharmacy & Medicine Equivalents Guide (TR / EN / DE / RU / AR)
@@ -862,7 +962,14 @@ export async function renderSeoHtml(params: {
       2500
     );
 
-    const copy = buildLocalizedAreaSeoCopy(lang, localCity, localDistrict, todayLabel, pharmacies.length);
+    const copy = buildLocalizedAreaSeoCopy(
+      lang,
+      localCity,
+      localDistrict,
+      todayLabel,
+      pharmacies.length,
+      area.district?.name || null
+    );
     const canonicalPath = area.landmark
       ? buildLandmarkPath(lang, area.landmark.slug)
       : buildLocalizedAreaPath(lang, citySlug, distSlug);
@@ -951,7 +1058,22 @@ export async function renderSeoHtml(params: {
           item: {
             "@type": "Pharmacy",
             name: p.name,
+            url: canonicalUrl,
             telephone: p.phone || undefined,
+            openingHoursSpecification: {
+              "@type": "OpeningHoursSpecification",
+              dayOfWeek: [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+              ],
+              opens: "00:00",
+              closes: "23:59",
+            },
             address: {
               "@type": "PostalAddress",
               streetAddress: p.address,
@@ -1064,12 +1186,18 @@ export async function renderSeoHtml(params: {
 export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
   const today = new Date().toISOString().split("T")[0];
   const entries: Array<{ loc: string; changefreq: string; priority: string }> = [
-    // Multilingual homepages
+    // Multilingual homepages + French high-demand pages
     { loc: `${SITE_ORIGIN}/`, changefreq: "hourly", priority: "1.0" },
     { loc: `${SITE_ORIGIN}/en`, changefreq: "hourly", priority: "0.95" },
     { loc: `${SITE_ORIGIN}/de`, changefreq: "hourly", priority: "0.95" },
     { loc: `${SITE_ORIGIN}/ru`, changefreq: "hourly", priority: "0.95" },
     { loc: `${SITE_ORIGIN}/ar`, changefreq: "hourly", priority: "0.95" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-istanbul`, changefreq: "hourly", priority: "0.95" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-turquie`, changefreq: "hourly", priority: "0.92" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-antalya`, changefreq: "hourly", priority: "0.92" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-izmir`, changefreq: "hourly", priority: "0.88" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-bursa`, changefreq: "hourly", priority: "0.88" },
+    { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-bodrum`, changefreq: "hourly", priority: "0.88" },
     // Multilingual Tourist Pharmacy & Medicine Equivalents Guides
     ...ALL_SEO_LANGS.map((l) => ({
       loc: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[l]}`,
@@ -1162,25 +1290,87 @@ ${urlsXml}
 </urlset>`;
 }
 
-export async function submitIndexNowUrls(
-  urls: string[]
-): Promise<{ ok: boolean; status: number; submitted: number }> {
+export interface IndexNowEngineResult {
+  engine: string;
+  ok: boolean;
+  status: number;
+  detail?: string;
+}
+
+export async function submitIndexNowUrls(urls: string[]): Promise<{
+  ok: boolean;
+  status: number;
+  submitted: number;
+  submittedUrls: number;
+  engines: IndexNowEngineResult[];
+  message: string;
+}> {
+  // Strictly deduplicate and ensure every URL matches SITE_ORIGIN so IndexNow never rejects with 403/422
+  const validUrls = Array.from(
+    new Set(
+      urls
+        .map((u) => String(u || "").trim())
+        .filter((u) => u.startsWith(`${SITE_ORIGIN}/`) || u === SITE_ORIGIN)
+    )
+  ).slice(0, 10000);
+
   const payload = {
     host: "nobetcieczane.life",
     key: INDEXNOW_KEY,
     keyLocation: `${SITE_ORIGIN}/${INDEXNOW_KEY}.txt`,
-    urlList: urls.slice(0, 10000),
+    urlList: validUrls,
   };
 
-  const res = await fetch("https://api.indexnow.org/indexnow", {
-    method: "POST",
-    headers: { "Content-Type": "application/json; charset=utf-8" },
-    body: JSON.stringify(payload),
-  });
+  const targets = [
+    { name: "IndexNow Global", url: "https://api.indexnow.org/indexnow" },
+    { name: "Bing", url: "https://www.bing.com/indexnow" },
+    { name: "Yandex", url: "https://yandex.com/indexnow" },
+  ];
+
+  const engines: IndexNowEngineResult[] = await Promise.all(
+    targets.map(async (target) => {
+      try {
+        const res = await fetch(target.url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": "NobetciEczaneLife/1.0 (+https://nobetcieczane.life)",
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10000),
+        });
+        const text = await res.text().catch(() => "");
+        return {
+          engine: target.name,
+          ok: res.status === 200 || res.status === 202,
+          status: res.status,
+          detail: text ? text.slice(0, 180) : undefined,
+        };
+      } catch (err: any) {
+        return {
+          engine: target.name,
+          ok: false,
+          status: 0,
+          detail: err?.message || "Bağlantı hatası",
+        };
+      }
+    })
+  );
+
+  const anyOk = engines.some((e) => e.ok);
+  const primaryStatus = engines.find((e) => e.ok)?.status ?? engines[0]?.status ?? 500;
+  const okCount = engines.filter((e) => e.ok).length;
+
+  const message = anyOk
+    ? `${validUrls.length} URL başarıyla ${okCount}/${engines.length} arama motoruna (Bing, Yandex, IndexNow) iletildi.`
+    : `IndexNow doğrulaması reddedildi (HTTP ${primaryStatus}). ${SITE_ORIGIN}/${INDEXNOW_KEY}.txt dosyasının canlı sunucuda yayınlandığından emin olun.`;
 
   return {
-    ok: res.ok || res.status === 202,
-    status: res.status,
-    submitted: payload.urlList.length,
+    ok: anyOk,
+    status: primaryStatus,
+    submitted: validUrls.length,
+    submittedUrls: validUrls.length,
+    engines,
+    message,
   };
 }
