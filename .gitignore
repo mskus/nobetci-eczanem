@@ -117,4 +117,4 @@ server/runtime/
 server/data/
 server/data/adsense_config.json
 server/uploads/
-
+server/data/analytics.json
