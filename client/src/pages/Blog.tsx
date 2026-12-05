@@ -1,1057 +1,830 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Link } from "wouter";
 import {
-  BookOpen,
-  Calendar,
-  Clock,
   ArrowRight,
   Search,
   MapPin,
   CheckCircle2,
-  Share2,
   Pill,
-  AlertTriangle,
-  Info,
-  DollarSign,
-  Tag,
-  HeartPulse,
-  Building2,
   Calculator,
-  Phone,
-  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  ShieldAlert,
+  X,
+  Loader2,
 } from "lucide-react";
-import { toast } from "sonner";
-import { MEDICINES_DATABASE } from "@/lib/medicineData";
+import { MEDICINES_DATABASE, type MedicineItem } from "@/lib/medicineData";
 import { PAINKILLER_GUIDE } from "@/lib/painkillerData";
 
-interface Article {
+interface PortalMedicineItem {
   id: string;
-  slug: string;
-  title: string;
-  excerpt: string;
-  category:
-    | "Nöbetçi Eczane & Mevzuat"
-    | "Hastane & Acil Servis"
-    | "İlaç Fiyat & SGK"
-    | "Acil Sağlık & Çocuk"
-    | "e-Devlet & MHRS";
-  readTime: string;
-  date: string;
-  accentColor: string;
-  relatedRoute: { href: string; label: string };
-  keywords: string[];
-  content: {
-    intro: string;
-    sections: Array<{
-      heading: string;
-      body: string;
-      highlights?: string[];
-    }>;
-    faq?: Array<{ q: string; a: string }>;
+  barcode: string;
+  name: string;
+  activeIngredient: string;
+  category: string;
+  prescriptionType: string;
+  isOtc: boolean;
+  isReimbursedBySGK: boolean;
+  publicSalePrice: number | null;
+  publicBasePrice: number | null;
+  patientCopayEstimated: number | null;
+  manufacturer: string;
+  indications: string;
+  usageInstructions: string;
+  prescriptionWarning: string;
+  atcCode?: string;
+  usageRoute?: string;
+  sgkEquivalentGroup?: string | null;
+  sgkPublicNo?: string | null;
+  source?: "curated" | "titck-sgk-online";
+}
+
+interface CatalogStats {
+  total: number;
+  otc: number;
+  rx: number;
+  sgk: number;
+  priced: number;
+}
+
+interface CategoryCount {
+  name: string;
+  count: number;
+}
+
+type PrescriptionFilter = "all" | "otc" | "rx";
+type SortOption = "default" | "price-asc" | "price-desc" | "name-asc";
+
+const PAGE_LIMIT = 50;
+
+function toPortalItem(med: MedicineItem): PortalMedicineItem {
+  return {
+    ...med,
+    isOtc: med.prescriptionType.includes("Reçetesiz"),
+    source: "curated",
   };
 }
 
-export const ARTICLES_DATA: Article[] = [
-  {
-    id: "nobetci-eczane-saatleri-kurallari",
-    slug: "nobetci-eczane-saat-kaca-kadar-acik-gece-ve-pazar-nobet-kurallari",
-    title: "Nöbetçi Eczane Saat Kaça Kadar Açık? Gece, Pazar ve Resmi Tatil Nöbet Kuralları (2026)",
-    excerpt:
-      "Nöbetçi eczaneler akşam saat kaçta başlar ve sabah kaça kadar açıktır? Gece nöbetçi eczanede fiyat farkı var mı? Raporlu ve e-reçeteli ilaç temini rehberi.",
-    category: "Nöbetçi Eczane & Mevzuat",
-    readTime: "5 dk okuma",
-    date: "20 Eylül 2026",
-    accentColor: "from-red-600 to-rose-700",
-    relatedRoute: { href: "/", label: "En Yakın Nöbetçi Eczaneyi Bul" },
-    keywords: [
-      "nöbetçi eczane kaça kadar açık",
-      "nöbetçi eczane saatleri",
-      "pazar günü açık eczane",
-      "gece açık nöbetçi eczane",
-      "nöbetçi eczane fiyat farkı",
-    ],
-    content: {
-      intro:
-        "Türkiye'de 6197 sayılı Eczacılar ve Eczaneler Hakkında Kanun ile Türk Eczacıları Birliği (TEB) yönetmelikleri uyarınca, vatandaşların 7 gün 24 saat kesintisiz ilaca erişebilmesi için her ilçede nüfus yoğunluğuna göre nöbetçi eczaneler görevlendirilir.",
-      sections: [
-        {
-          heading: "1. Nöbetçi Eczane Çalışma Saatleri (Akşam 19:00 – Sabah 09:00)",
-          body: "Normal eczaneler hafta içi ve cumartesi günleri akşam 18:30 - 19:00 saatlerinde kapanır. Nöbetçi eczaneler ise mesai bitiminden başlayarak ertesi gün sabah saat 09:00'a kadar kesintisiz hizmet verir. Pazar günleri, bayramlarda ve resmi tatillerde ise nöbetçi eczaneler sabah 09:00'dan ertesi sabah 09:00'a kadar tam 24 saat açıktır.",
-          highlights: [
-            "Gece 24:00'ten (00:00) sonra gittiğinizde, bir önceki akşam nöbete başlayan eczane sabah 09:00'a kadar açık kalmaya devam eder",
-            "Gece geç saatlerde eczaneler güvenlik amacıyla kepenk arkasındaki 'Gece Nöbet Penceresi' (Zil) üzerinden hizmet verebilir",
-            "Nöbetçi eczanelerde kesinlikle ekstra gece tarifesi veya nöbet ücreti uygulanmaz",
-          ],
-        },
-        {
-          heading: "2. Nöbetçi Eczaneden Hangi İlaçlar Alınabilir?",
-          body: "Acil servis doktorlarının yazdığı e-reçeteler, kronik hastaların raporlu ilaçları, bebek mamaları, ateş düşürücüler, ağrı kesiciler ve medikal ilk yardım malzemeleri nöbetçi eczanelerden temin edilebilir.",
-        },
-      ],
-      faq: [
-        {
-          q: "Sabah saat 04:00'te hangi günün nöbetçi eczanesine gitmeliyim?",
-          a: "Nöbet vardiyası sabah 09:00'da değişir. Sistemimiz saat 00:00 - 09:00 arasında otomatik olarak o an açık olan nöbetçi eczaneleri 'Bugün Açık' sekmesinde gösterir.",
-        },
-      ],
-    },
-  },
-  {
-    id: "en-yakin-hastane-acil-servis-rehberi",
-    slug: "en-yakin-hastane-acil-servis-yesil-sari-kirmizi-alan-ve-asm-rehberi",
-    title: "En Yakın Hastane, 7/24 Acil Servis (Yeşil, Sarı, Kırmızı Alan) ve Sağlık Ocağı Rehberi",
-    excerpt:
-      "Acil serviste yeşil, sarı ve kırmızı alan ne anlama gelir? Devlet ve şehir hastanelerinde acil muayene ücreti var mı? Aile Sağlığı Merkezi (ASM) çalışma saatleri.",
-    category: "Hastane & Acil Servis",
-    readTime: "6 dk okuma",
-    date: "20 Eylül 2026",
-    accentColor: "from-rose-600 to-red-800",
-    relatedRoute: { href: "/en-yakin-hastane", label: "En Yakın Hastane & ASM Haritası" },
-    keywords: [
-      "en yakın hastane",
-      "en yakın acil servis",
-      "en yakın sağlık ocağı",
-      "acil servis yeşil alan ücreti",
-      "aile sağlığı merkezi saatleri",
-    ],
-    content: {
-      intro:
-        "Acil sağlık ihtiyaçlarında doğru sağlık kuruluşuna başvurmak hem müdahale süresini kısaltır hem de tedavi etkinliğini artırır. Türkiye'de Şehir Hastaneleri, Eğitim ve Araştırma Hastaneleri ile Devlet Hastaneleri 7/24 acil servis hizmeti sunar.",
-      sections: [
-        {
-          heading: "1. Acil Servis Triyaj Sistemi (Kırmızı, Sarı ve Yeşil Alan)",
-          body: "Hastane acil servislerine başvuran hastalar, aciliyet derecesine göre triyaj hemşiresi ve hekimi tarafından 3 ana alana yönlendirilir:",
-          highlights: [
-            "Kırmızı Alan: Kalp krizi, solunum durması, ağır travma, felç ve bilinç kaybı gibi saniyelerin hayati olduğu durumlar (Anında müdahale, tamamen ücretsiz)",
-            "Sarı Alan: Yüksek ateş, şiddetli karın/böğür ağrısı, kırık şüphesi, astım atağı ve serum/iğne müdahalesi gerektiren orta-ağır tablolar",
-            "Yeşil Alan: Hafif soğuk algınlığı, kronik ağrılar ve ayaktan reçete yazılabilecek acil olmayan durumlar",
-          ],
-        },
-        {
-          heading: "2. Aile Sağlığı Merkezleri (Sağlık Ocakları) ve Sağlık Kabinleri",
-          body: "Kayıtlı olduğunuz Aile Sağlığı Merkezi (ASM) hafta içi 08:00 - 17:00 saatleri arasında ücretsiz muayene, kan tahlili, bebek/çocuk aşısı ve raporlu ilaç reçeteleme hizmeti verir. Mesai saatleri dışında reçeteli iğne (enjeksiyon), pansuman ve serum işlemleri için nöbetçi sağlık kabinleri veya hastane acil servisleri tercih edilebilir.",
-        },
-      ],
-    },
-  },
-  {
-    id: "sgk-ilac-katki-payi-hesaplama-rehberi",
-    slug: "sgk-ilac-katki-payi-muayene-ucreti-ve-esdeger-ilac-farki-nasil-hesaplanir",
-    title: "SGK İlaç Katkı Payı, Muayene Ücreti ve Eşdeğer İlaç Farkı Nasıl Hesaplanır? (2026)",
-    excerpt:
-      "Eczanede ilaç alırken neden fiyat farkı çıkar? Çalışan (%20) ve emekli (%10) SGK katkı payı oranları, muayene katılım payları ve raporlu ilaç muafiyeti.",
-    category: "İlaç Fiyat & SGK",
-    readTime: "5 dk okuma",
-    date: "19 Eylül 2026",
-    accentColor: "from-emerald-600 to-teal-800",
-    relatedRoute: { href: "/sgk-katki-payi-hesaplayici", label: "SGK Katkı Payı Hesaplama Aracı" },
-    keywords: [
-      "sgk ilaç katkı payı hesaplama",
-      "eczanede muayene ücreti",
-      "eşdeğer ilaç fiyat farkı",
-      "emekli ilaç kesintisi yüzde kaç",
-    ],
-    content: {
-      intro:
-        "Sosyal Güvenlik Kurumu (SGK) Sağlık Uygulama Tebliği (SUT) kurallarına göre, reçeteyle alınan ilaçlarda sigortalının statüsüne göre belirli oranlarda katılım payı ve muayene ücreti tahsil edilir.",
-      sections: [
-        {
-          heading: "1. Çalışan (%20) ve Emekli (%10) İlaç Katkı Payı",
-          body: "Aktif çalışan sigortalılar (4A, 4B, 4C) ve bakmakla yükümlü oldukları kişiler reçetedeki ilaç bedelinin %20'sini eczanede nakit/kartla öder. Emeklilerde ise bu oran %10'dur ve maaşlarından kesilir.",
-          highlights: [
-            "Reçete Katılım Payı: 3 kutuya kadar (3 kutu dahil) sabit 3 TL, ilave her bir kutu için +1 TL eklenir",
-            "Raporlu (Kronik) İlaçlar: Hasta muafiyet raporu varsa %10 veya %20 ilaç katkı payı alınmaz (Ancak eşdeğer taban fiyat farkı varsa çıkabilir)",
-            "Eşdeğer (Muadil) Farkı: SGK aynı etken maddeli ilaçlar içinde en ucuz taban fiyatı baz alır; tercih edilen marka bu bandın üzerindeyse aradaki fark hastadan tahsil edilir",
-          ],
-        },
-      ],
-    },
-  },
-  {
-    id: "receteli-recetesiz-rehber",
-    slug: "hangi-ilaclar-receteli-hangi-ilaclar-recetesiz-satilir",
-    title: "Hangi İlaçlar Reçeteli, Hangileri Reçetesiz (OTC) Satılır? 2026 Mevzuat Rehberi",
-    excerpt:
-      "Antibiyotikler neden reçetesiz satılamaz? Reçetesiz alınabilen ağrı kesiciler, vitaminler, kremler ve SGK geri ödeme kapsamındaki kurallar.",
-    category: "Nöbetçi Eczane & Mevzuat",
-    readTime: "5 dk okuma",
-    date: "19 Eylül 2026",
-    accentColor: "from-amber-600 to-orange-700",
-    relatedRoute: { href: "/ilac-etkilesim", label: "İlaç & Besin Etkileşim Testi" },
-    keywords: [
-      "reçetesiz satılan ilaçlar",
-      "reçeteli ilaçlar listesi",
-      "otc ilaçlar",
-      "antibiyotik reçetesiz alınır mı",
-    ],
-    content: {
-      intro:
-        "Türkiye'de 1262 sayılı İspençiyari ve Tıbbi Müstahzarlar Kanunu ve Sağlık Bakanlığı TİTCK mevzuatına göre ilaçlar reçete zorunluluğuna göre sınıflara ayrılır.",
-      sections: [
-        {
-          heading: "1. Reçetesiz Satılabilen İlaçlar (OTC Grubu)",
-          body: "Hafif sağlık sorunlarında halk sağlığını tehlikeye atmayacak, bağımlılık yapma veya organ toksisitesi riski düşük ilaçlar reçetesiz serbestçe eczanelerden alınabilir.",
-          highlights: [
-            "Parasetamol içerikli basit ağrı kesiciler ve ateş düşürücüler (Parol, Minoset vb.)",
-            "Mide asit giderici şuruplar ve çiğneme tabletleri (Gaviscon, Rennie, Talcid)",
-            "Boğaz pastilleri, antiseptik gargaralar ve burun açıcı deniz suyu spreyleri",
-            "D vitamini, C vitamini, çinko, multivitamin ve mineral destekleri",
-            "Cilt pişik ve yara bakım kremleri (Bepanthol, Madecassol, Hametan)",
-          ],
-        },
-        {
-          heading: "2. Kesinlikle Reçeteyle Satılan İlaçlar (Reçetesiz Satışı Yasak)",
-          body: "Yanlış veya kontrolsüz kullanımında direnç gelişimi, organ hasarı veya bağımlılık oluşturabilecek ilaçlar hekim reçetesi olmadan verilemez.",
-          highlights: [
-            "Tüm Sistemik Antibiyotikler ve Antifungaller (Reçetesiz satılması yasal olarak yasaktır)",
-            "Kalp, Tansiyon, Ritim Düzenleyici ve Kolesterol İlaçları",
-            "Şeker Hastalığı (Diyabet) İlaçları ve İnsülin Çeşitleri",
-            "Kortizonlu Tabletler ve İğneler",
-            "Yeşil ve Kırmızı Reçeteye Tabi Psikiyatrik ve Narkotik İlaçlar",
-          ],
-        },
-      ],
-      faq: [
-        {
-          q: "Reçetesiz aldığım ilacı SGK öder mi?",
-          a: "Hayır. SGK geri ödemesinden yararlanmak için ilacın yetkili hekim tarafından MEDULA sistemine e-reçete olarak girilmiş olması şarttır.",
-        },
-      ],
-    },
-  },
-  {
-    id: "cocuklarda-ates-dusurucu-doz",
-    slug: "cocuklarda-ve-bebeklerde-ates-dusurucu-surup-doz-tablosu",
-    title: "Çocuklarda ve Bebeklerde Ateş Düşürücü Şurup Doz Tablosu & Kilo Hesabı",
-    excerpt:
-      "Parasetamol ve İbuprofen şuruplar kaç ölçek verilmeli? Kilo başına miligram hesabı, dönüşümlü ateş düşürücü verme kuralları ve acil uyarılar.",
-    category: "Acil Sağlık & Çocuk",
-    readTime: "6 dk okuma",
-    date: "19 Eylül 2026",
-    accentColor: "from-blue-600 to-indigo-700",
-    relatedRoute: { href: "/ilk-yardim", label: "7/24 Acil İlk Yardım Rehberi" },
-    keywords: [
-      "çocuklarda ateş düşürücü doz",
-      "parol şurup kaç ölçek",
-      "calpol dolven dönüşümlü",
-      "bebeklerde ateş 38.5",
-    ],
-    content: {
-      intro:
-        "Çocuklarda ateş düşürücü verirken çocuğun yaşı değil, vücut ağırlığı (kilosu) esas alınmalıdır. Yanlış doz vermek yetersiz tedaviye veya karaciğer/böbrek yüküne yol açabilir.",
-      sections: [
-        {
-          heading: "1. Parasetamol Şurup Dozu (10 - 15 mg / kg)",
-          body: "Parasetamol (Calpol, Parol, Minoset şurup vb.) çocuğun her kilogramı için tek dozda 10-15 mg hesaplanır. Günde 4 saatten sık aralıklarla verilmemelidir (maksimum 4-5 doz).",
-          highlights: [
-            "8-10 kg Çocuk: Tek dozda yarım - 1 ölçek (120 mg/5ml)",
-            "11-15 kg Çocuk: Tek dozda 1 - 1.5 ölçek (5-7.5 ml)",
-            "16-20 kg Çocuk: Tek dozda 1.5 - 2 ölçek (7.5-10 ml)",
-            "20 kg Üzeri: Calpol 6 Plus veya 250mg/5ml formları tercih edilebilir",
-          ],
-        },
-        {
-          heading: "2. İbuprofen Şurup Dozu (5 - 10 mg / kg)",
-          body: "İbuprofen (Dolven, İbofen, Pedifen vb.) 6 aydan büyük bebeklerde ve tok karnına verilmelidir. 6-8 saatte bir tekrarlanabilir.",
-        },
-      ],
-    },
-  },
-  {
-    id: "gece-dis-agrisi-cozum",
-    slug: "gece-aniden-baslayan-dis-agrisina-acil-cozum-ve-ilac-rehberi",
-    title: "Gece Aniden Başlayan Zonklayıcı Diş Ağrısına Acil Müdahale & Nöbetçi Eczane İlaçları",
-    excerpt:
-      "Gece uykudan uyandıran iltihaplı diş ağrısına hangi ağrı kesici iyi gelir? Gargara, karanfil yağı ve nöbetçi diş hastanesi / eczane çözümleri.",
-    category: "Acil Sağlık & Çocuk",
-    readTime: "4 dk okuma",
-    date: "18 Eylül 2026",
-    accentColor: "from-purple-600 to-indigo-800",
-    relatedRoute: { href: "/", label: "Açık Nöbetçi Eczaneleri Gör" },
-    keywords: [
-      "gece diş ağrısı",
-      "diş ağrısına hangi ağrı kesici",
-      "arveles diş ağrısı",
-      "24 saat açık nöbetçi eczane",
-    ],
-    content: {
-      intro:
-        "Gece yatay pozisyona geçildiğinde baş bölgesindeki kan basıncının artması, diş pulpası içindeki iltihabın şiddetli zonklamasına neden olur.",
-      sections: [
-        {
-          heading: "1. En Etkili Ağrı Kesici Tercihleri",
-          body: "Diş ve diş eti kaynaklı akut ağrılarda hızlı emilen NSAİİ grubu ağrı kesiciler (Deksketoprofen - Arveles 25mg, Flurbiprofen - Majezik 100mg veya Naproksen - Apranax Fort) ilk tercihtir.",
-          highlights: [
-            "İlacı kesinlikle ağrıyan dişin üzerine koymayın veya ezmeyin (diş etini yakar ve kimyasal ülser yapar)",
-            "İlaç bol su ile yutulmalı ve mide korunmalıdır",
-            "Tuzlu ve ılık suyla ağzı çalkalamak lokal basıncı ve bakterileri hafifletir",
-            "Başınızı yüksekte tutacak 2 yastıkla uyumayı tercih edin",
-          ],
-        },
-      ],
-    },
-  },
-  {
-    id: "insulin-soguk-zincir",
-    slug: "insulin-ve-asi-gibi-soguk-zincir-ilaclarin-saklanma-kurallari",
-    title: "İnsülin, Aşı ve Göz Damlalarının Saklanması: Soğuk Zincir Kuralları (+2°C ile +8°C)",
-    excerpt:
-      "Açılmamış insülin buzdolabının neresinde saklanır? Kullanımdaki insülin kalemi oda sıcaklığında kaç gün dayanır? Seyahatte taşıma yöntemleri.",
-    category: "İlaç Fiyat & SGK",
-    readTime: "5 dk okuma",
-    date: "18 Eylül 2026",
-    accentColor: "from-cyan-600 to-blue-800",
-    relatedRoute: { href: "/titck-ilac-geri-cekme", label: "TİTCK İlaç Güvenlik Bülteni" },
-    keywords: [
-      "insülin buzdolabında nasıl saklanır",
-      "soğuk zincir ilaçlar",
-      "insülin oda sıcaklığı",
-      "bozulan aşı belirtileri",
-    ],
-    content: {
-      intro:
-        "Protein ve peptid yapılı biyolojik ilaçlar (insülinler, aşılar, bazı göz damlaları ve biyobenzerler) ısı değişimlerine karşı son derece hassastır.",
-      sections: [
-        {
-          heading: "1. Buzdolabında Saklama İlkeleri (+2°C ile +8°C)",
-          body: "Yedek ve açılmamış insülinler buzdolabının orta raflarında saklanmalıdır. Asla buzluğa, dondurucuya veya buzdolabı kapağına konulmamalıdır.",
-          highlights: [
-            "Donmuş İnsülin Kullanılmaz: Asla çözdürüp kullanmayınız; moleküler yapısı bozulmuştur",
-            "Kullanımdaki İnsülin Kalemi: Oda sıcaklığında (15-25°C) 28 gün boyunca güvenle saklanabilir",
-            "Soğuk İğne Ağrı Yapar: Enjeksiyondan önce kalemin oda sıcaklığına gelmesi beklenmelidir",
-          ],
-        },
-      ],
-    },
-  },
-  {
-    id: "mhrs-randevu-rehberi",
-    slug: "mhrs-hastane-randevusu-nasil-alinir-e-devlet-alo-182",
-    title: "MHRS Hastane Randevusu Nasıl Alınır? (ALO 182, e-Devlet ve Onaylı Randevu Sistemi)",
-    excerpt:
-      "Merkezi Hekim Randevu Sistemi (MHRS) üzerinden devlet ve şehir hastanelerine nasıl randevu alınır? ALO 182 arama adımları ve saat 20:00 onay kuralı.",
-    category: "e-Devlet & MHRS",
-    readTime: "4 dk okuma",
-    date: "19 Eylül 2026",
-    accentColor: "from-slate-700 to-slate-900",
-    relatedRoute: { href: "/en-yakin-hastane", label: "Hastane Adres & Telefonları" },
-    keywords: [
-      "mhrs randevu alma",
-      "alo 182",
-      "hastane randevusu e devlet",
-      "onaylı randevu dönemi",
-    ],
-    content: {
-      intro:
-        "Sağlık Bakanlığı'na bağlı devlet hastaneleri, eğitim ve araştırma hastaneleri ile şehir hastanelerinden poliklinik randevusu almak için MHRS altyapısı kullanılır.",
-      sections: [
-        {
-          heading: "1. e-Devlet veya MHRS Mobil Üzerinden Randevu ve Onay Kuralı",
-          body: "mhrs.gov.tr adresine girip 'e-Devlet ile Giriş' butonuna tıklayarak T.C. kimlik numaranızla randevu oluşturabilirsiniz. Randevu gününden bir önceki gün saat 20:00'ye kadar randevunuzu onaylamanız veya gelemeyecekseniz iptal etmeniz gerekmektedir.",
-        },
-      ],
-    },
-  },
-  {
-    id: "enabiz-nasil-girilir",
-    slug: "e-nabiz-sistemine-nasil-girilir-tahlil-ve-recete-sorgulama",
-    title: "e-Nabız Sistemine Nasıl Girilir? Kan Tahlili Sonuçları, e-Reçete ve Rapor Sorgulama",
-    excerpt:
-      "Sağlık geçmişiniz, kan tahlilleriniz, röntgen/MR sonuçlarınız ve e-reçete kodunuza e-Nabız üzerinden nasıl anında erişebilirsiniz?",
-    category: "e-Devlet & MHRS",
-    readTime: "4 dk okuma",
-    date: "19 Eylül 2026",
-    accentColor: "from-teal-600 to-emerald-800",
-    relatedRoute: { href: "/", label: "81 İl Canlı Nöbetçi Eczaneler" },
-    keywords: [
-      "e-nabız giriş",
-      "kan tahlil sonucu öğrenme",
-      "e-reçete barkod",
-      "ilaç kullanım raporu",
-    ],
-    content: {
-      intro:
-        "e-Nabız, T.C. Sağlık Bakanlığı tarafından tüm vatandaşların sağlık verilerini tek bir güvenli panelde topladığı resmi kişisel sağlık kaydı sistemidir.",
-      sections: [
-        {
-          heading: "e-Nabız'da Reçete ve Rapor Görüntüleme",
-          body: "enabiz.gov.tr adresine e-Devlet şifrenizle giriş yaptıktan sonra 'Reçetelerim' sekmesinden hekiminizin yazdığı e-reçete numarasını görebilir ve nöbetçi eczaneden ilaçlarınızı alabilirsiniz.",
-        },
-      ],
-    },
-  },
-];
+const LOCAL_FALLBACK_ITEMS: PortalMedicineItem[] = MEDICINES_DATABASE.map(toPortalItem);
+
+function computeLocalStats(): CatalogStats {
+  const total = LOCAL_FALLBACK_ITEMS.length;
+  const otc = LOCAL_FALLBACK_ITEMS.filter((m) => m.isOtc).length;
+  const sgk = LOCAL_FALLBACK_ITEMS.filter((m) => m.isReimbursedBySGK).length;
+  return { total, otc, rx: total - otc, sgk, priced: total };
+}
+
+function computeLocalCategories(): CategoryCount[] {
+  const map = new Map<string, number>();
+  for (const m of LOCAL_FALLBACK_ITEMS) {
+    map.set(m.category, (map.get(m.category) || 0) + 1);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ name, count }));
+}
+
+function getShortPrescriptionMeta(med: PortalMedicineItem): {
+  label: string;
+  tone: "otc" | "rx" | "controlled";
+} {
+  if (med.isOtc || med.prescriptionType.includes("Reçetesiz")) {
+    return { label: "Reçetesiz (OTC)", tone: "otc" };
+  }
+  if (med.prescriptionType.includes("Yeşil")) {
+    return { label: "Yeşil Reçete", tone: "controlled" };
+  }
+  if (med.prescriptionType.includes("Kırmızı")) {
+    return { label: "Kırmızı Reçete", tone: "controlled" };
+  }
+  if (med.prescriptionType.includes("Mor")) {
+    return { label: "Mor Reçete", tone: "controlled" };
+  }
+  if (med.prescriptionType.includes("Turuncu")) {
+    return { label: "Turuncu Reçete", tone: "controlled" };
+  }
+  return { label: "Reçeteli", tone: "rx" };
+}
+
+function formatPriceTr(value: number): string {
+  return `${value.toFixed(2).replace(".", ",")} ₺`;
+}
 
 export default function Blog() {
-  const [activeTab, setActiveTab] = useState<"fiyatlar" | "recete" | "agrikesici" | "rehber">(
-    "fiyatlar"
-  );
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [prescriptionFilter, setPrescriptionFilter] = useState<PrescriptionFilter>("all");
   const [medicineCategory, setMedicineCategory] = useState<string>("Tümü");
-  const [expandedArticle, setExpandedArticle] = useState<string | null>(
-    "nobetci-eczane-saatleri-kurallari"
+  const [sortBy, setSortBy] = useState<SortOption>("default");
+
+  const [items, setItems] = useState<PortalMedicineItem[]>(() =>
+    LOCAL_FALLBACK_ITEMS.slice(0, PAGE_LIMIT)
+  );
+  const [totalMatches, setTotalMatches] = useState<number>(LOCAL_FALLBACK_ITEMS.length);
+  const [page, setPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(LOCAL_FALLBACK_ITEMS.length > PAGE_LIMIT);
+  const [stats, setStats] = useState<CatalogStats>(computeLocalStats);
+  const [categories, setCategories] = useState<CategoryCount[]>(computeLocalCategories);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [showPainkillerTable, setShowPainkillerTable] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    document.title = "İlaç Rehberi: Reçete Durumu, Fiyat ve Ne İşe Yarar | Nöbetçi Eczanem";
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute(
+        "content",
+        "Türkiye'deki binlerce ruhsatlı ilacın reçeteli/reçetesiz durumu, güncel fiyat/SGK bilgisi ve ne işe yaradığı tek sayfada."
+      );
+    }
+  }, []);
+
+  // Debounce live search input
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setDebouncedQuery(searchTerm.trim());
+    }, 240);
+    return () => window.clearTimeout(id);
+  }, [searchTerm]);
+
+  const filterLocalFallback = useCallback(
+    (qRaw: string, rx: PrescriptionFilter, cat: string, sort: SortOption, targetPage: number) => {
+      const q = qRaw.toLocaleLowerCase("tr-TR");
+      let list = LOCAL_FALLBACK_ITEMS.filter((med) => {
+        if (rx === "otc" && !med.isOtc) return false;
+        if (rx === "rx" && med.isOtc) return false;
+        if (cat !== "Tümü" && med.category !== cat) return false;
+        if (!q) return true;
+        return (
+          med.name.toLocaleLowerCase("tr-TR").includes(q) ||
+          med.activeIngredient.toLocaleLowerCase("tr-TR").includes(q) ||
+          med.indications.toLocaleLowerCase("tr-TR").includes(q) ||
+          med.category.toLocaleLowerCase("tr-TR").includes(q) ||
+          med.barcode.includes(q)
+        );
+      });
+
+      if (sort === "price-asc") {
+        list = [...list].sort(
+          (a, b) => (a.publicSalePrice ?? 999999) - (b.publicSalePrice ?? 999999)
+        );
+      } else if (sort === "price-desc") {
+        list = [...list].sort((a, b) => (b.publicSalePrice ?? -1) - (a.publicSalePrice ?? -1));
+      } else if (sort === "name-asc") {
+        list = [...list].sort((a, b) => a.name.localeCompare(b.name, "tr"));
+      }
+
+      const end = targetPage * PAGE_LIMIT;
+      return {
+        items: list.slice(0, end),
+        total: list.length,
+        hasMore: end < list.length,
+      };
+    },
+    []
+  );
+
+  const fetchMedicinesPage = useCallback(
+    async (targetPage: number, append: boolean) => {
+      if (abortRef.current) abortRef.current.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const params = new URLSearchParams({
+          rx: prescriptionFilter,
+          category: medicineCategory,
+          sort: sortBy,
+          page: String(targetPage),
+          limit: String(PAGE_LIMIT),
+        });
+        if (debouncedQuery) params.set("q", debouncedQuery);
+
+        const res = await fetch(`/api/medicines?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (!json.success || !Array.isArray(json.items)) {
+          throw new Error("Invalid catalog response");
+        }
+
+        if (controller.signal.aborted) return;
+
+        setItems((prev) => (append ? [...prev, ...json.items] : json.items));
+        setTotalMatches(Number(json.total) || 0);
+        setHasMore(Boolean(json.hasMore));
+        setPage(targetPage);
+        if (json.stats) setStats(json.stats);
+        if (Array.isArray(json.categories) && json.categories.length > 0) {
+          setCategories(json.categories);
+        }
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+        const local = filterLocalFallback(
+          debouncedQuery,
+          prescriptionFilter,
+          medicineCategory,
+          sortBy,
+          targetPage
+        );
+        setItems(local.items);
+        setTotalMatches(local.total);
+        setHasMore(local.hasMore);
+        setPage(targetPage);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [debouncedQuery, prescriptionFilter, medicineCategory, sortBy, filterLocalFallback]
   );
 
   useEffect(() => {
-    const tabTitles = {
-      fiyatlar:
-        "2026 Güncel İlaç Fiyatları, İlaç Açıklamaları, Barkod & SGK Katkı Payı Rehberi | Nöbetçi Eczanem",
-      recete: "Reçeteli ve Reçetesiz (OTC) Satılan İlaçlar Listesi | Nöbetçi Eczanem",
-      agrikesici: "Sık Kullanılan Ağrı Kesiciler Karşılaştırma Tablosu | Nöbetçi Eczanem",
-      rehber: "Sağlık, Nöbetçi Eczane, Hastane & İlaç Rehberi (Blog) | Nöbetçi Eczanem",
-    };
-    document.title = tabTitles[activeTab];
-  }, [activeTab]);
+    fetchMedicinesPage(1, false);
+  }, [fetchMedicinesPage]);
 
-  const medicineCategories = [
-    "Tümü",
-    "Ağrı Kesici & Ateş Düşürücü",
-    "Soğuk Algınlığı & Grip",
-    "Antibiyotik & Antiviral",
-    "Mide & Sindirim Sistemi",
-    "Alerji & Antihistaminik",
-    "Kalp, Tansiyon & Kolesterol",
-    "Diyabet, Tiroid & Hormon",
-    "Vitamin, Mineral & Kan Yapıcı",
-    "Solunum, Astım & Öksürük",
-    "Cilt, Krem & Merhem",
-    "Göz, Kulak & Burun",
-    "Kas Gevşetici & Romatizma",
-    "Nöroloji & Psikiyatri",
-  ];
+  const expandedCount = useMemo(
+    () => Object.values(expandedIds).filter(Boolean).length,
+    [expandedIds]
+  );
 
-  const filteredMedicines = useMemo(() => {
-    return MEDICINES_DATABASE.filter((med) => {
-      const matchCat = medicineCategory === "Tümü" || med.category === medicineCategory;
-      const q = searchTerm.toLocaleLowerCase("tr-TR");
-      const matchSearch =
-        !searchTerm.trim() ||
-        med.name.toLocaleLowerCase("tr-TR").includes(q) ||
-        med.activeIngredient.toLocaleLowerCase("tr-TR").includes(q) ||
-        med.barcode.includes(q) ||
-        med.indications.toLocaleLowerCase("tr-TR").includes(q) ||
-        med.usageInstructions.toLocaleLowerCase("tr-TR").includes(q);
+  const toggleMedicine = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
-      return matchCat && matchSearch;
-    });
-  }, [medicineCategory, searchTerm]);
-
-  const filteredArticles = useMemo(() => {
-    if (!searchTerm.trim()) return ARTICLES_DATA;
-    const q = searchTerm.toLocaleLowerCase("tr-TR");
-    return ARTICLES_DATA.filter(
-      (art) =>
-        art.title.toLocaleLowerCase("tr-TR").includes(q) ||
-        art.excerpt.toLocaleLowerCase("tr-TR").includes(q) ||
-        art.keywords.some((k) => k.toLocaleLowerCase("tr-TR").includes(q))
-    );
-  }, [searchTerm]);
-
-  const copyShareLink = (slug: string) => {
-    navigator.clipboard?.writeText(`${window.location.origin}/blog#${slug}`);
-    toast.success("Rehber bağlantısı panoya kopyalandı!");
+  const resetFilters = () => {
+    setSearchTerm("");
+    setDebouncedQuery("");
+    setPrescriptionFilter("all");
+    setMedicineCategory("Tümü");
+    setSortBy("default");
   };
 
   return (
-    <main className="pb-20 bg-slate-50 min-h-screen">
-      {/* Üst Sekme Seçici - Mobil Uyumlu 2x2 Grid (Tek Tıkla Tüm Sekmeler Görünür) */}
-      <section className="bg-white border-b border-slate-200 py-3 px-3 sm:px-4 sticky top-[60px] lg:top-[68px] z-20 shadow-2xs">
-        <div className="container max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-2.5">
-          <div className="grid grid-cols-2 sm:grid-cols-4 items-center gap-1.5 w-full md:w-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab("fiyatlar")}
-              className={`min-h-11 px-3 py-2 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeTab === "fiyatlar"
-                  ? "bg-red-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <DollarSign size={15} className="shrink-0" />
-              <span className="truncate">İlaç Fiyatları ({MEDICINES_DATABASE.length})</span>
-            </button>
+    <main className="min-h-screen bg-slate-50 pb-16">
+      {/* Üst Başlık & Özet Metrik Şeridi */}
+      <section className="bg-white border-b border-slate-200">
+        <div className="container max-w-6xl mx-auto px-4 py-5 sm:py-6">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-red-700">
+                TİTCK &amp; SGK Online İlaç Veritabanı
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 leading-tight [text-wrap:balance]">
+                İlaç Rehberi: Reçete, Fiyat ve Ne İşe Yarar
+              </h1>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("recete")}
-              className={`min-h-11 px-3 py-2 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeTab === "recete"
-                  ? "bg-emerald-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <Tag size={15} className="shrink-0" />
-              <span className="truncate">Reçeteli / Reçetesiz</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("agrikesici")}
-              className={`min-h-11 px-3 py-2 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeTab === "agrikesici"
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <Pill size={15} className="shrink-0" />
-              <span className="truncate">Ağrı Kesiciler</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("rehber")}
-              className={`min-h-11 px-3 py-2 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeTab === "rehber"
-                  ? "bg-slate-900 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <BookOpen size={15} className="shrink-0" />
-              <span className="truncate">Sağlık Makaleleri</span>
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                href="/"
+                className="min-h-10 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <MapPin size={15} className="shrink-0" />
+                <span>Nöbetçi Eczaneler</span>
+              </Link>
+              <Link
+                href="/sgk-katki-payi-hesaplayici"
+                className="min-h-10 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Calculator size={15} className="shrink-0 text-slate-600" />
+                <span>SGK Hesapla</span>
+              </Link>
+            </div>
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="İlaç adı, ne işe yarar, etken madde veya barkod..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full h-11 pl-9 pr-3 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl focus:outline-none focus:border-red-600 bg-slate-50 focus:bg-white"
-            />
+          {/* 4-Sütun Temiz Tabular Metrik Şeridi */}
+          <div className="mt-5 pt-4 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
+            <div>
+              <p className="text-xs text-slate-500">Kayıtlı İlaç</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                {stats.total.toLocaleString("tr-TR")}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Reçetesiz (OTC)</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums mt-0.5">
+                {stats.otc.toLocaleString("tr-TR")}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Reçeteli İlaç</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-amber-700 tabular-nums mt-0.5">
+                {stats.rx.toLocaleString("tr-TR")}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">SGK Ödeme Listesi</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                {stats.sgk.toLocaleString("tr-TR")}
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      <div className="container max-w-6xl mx-auto px-3 sm:px-4 pt-4">
-        {/* 1. İLAÇ FİYATLARI, KULLANIM AÇIKLAMALARI VE BARKOD REHBERİ (İLK AÇILAN ANA SAYFA) */}
-        {activeTab === "fiyatlar" && (
-          <div className="space-y-4">
-            {/* Başlık & Mobil Tek Tık Kategori Filtreleri */}
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase text-red-700 bg-red-50 px-2.5 py-0.5 rounded-full border border-red-200 mb-1">
-                    <Pill size={12} /> 2026 TİTCK & SGK MEDULA İLAÇ REHBERİ
-                  </span>
-                  <h1 className="text-lg sm:text-2xl font-black text-slate-900">
-                    Güncel İlaç Fiyatları, Ne İşe Yarar & Kullanım Açıklamaları
-                  </h1>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black">
-                    {filteredMedicines.length} / {MEDICINES_DATABASE.length} İlaç
-                  </span>
-                </div>
-              </div>
-
-              {/* Mobilde Kaydırma Gerektirmeyen Tek Tıkla Tüm Kategoriler */}
-              <div>
-                <p className="text-[11px] font-extrabold text-slate-500 uppercase mb-1.5">
-                  Hızlı Kategori Seçimi (Tek Dokunuşla Filtrele):
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {medicineCategories.map((cat) => {
-                    const count =
-                      cat === "Tümü"
-                        ? MEDICINES_DATABASE.length
-                        : MEDICINES_DATABASE.filter((m) => m.category === cat).length;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setMedicineCategory(cat)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1 ${
-                          medicineCategory === cat
-                            ? "bg-red-600 text-white shadow-2xs"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                        }`}
-                      >
-                        <span>{cat}</span>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                            medicineCategory === cat
-                              ? "bg-red-800 text-white"
-                              : "bg-slate-200 text-slate-700"
-                          }`}
-                        >
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Mobil ve Masaüstü Uyumlu Detaylı İlaç Kartları (Açıklamalı, Barkodlu, Fiyatlı) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-              {filteredMedicines.map((med, idx) => (
-                <article
-                  key={med.id}
-                  className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-red-300 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Üst Başlık ve Fiyat Rozeti */}
-                    <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-slate-100">
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <span className="w-7 h-7 rounded-lg bg-red-600 text-white font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
-                          #{idx + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <h2 className="text-sm sm:text-base font-black text-slate-900 leading-snug break-words">
-                            {med.name}
-                          </h2>
-                          <p className="text-xs font-bold text-red-700 mt-0.5">
-                            Etken Madde: {med.activeIngredient}
-                          </p>
-                          <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                            {med.manufacturer} · {med.category}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <div className="font-mono font-black text-base sm:text-lg text-slate-900 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl text-red-700">
-                          {med.publicSalePrice.toFixed(2)} ₺
-                        </div>
-                        <span className="text-[10px] font-bold text-slate-500 block mt-0.5">
-                          SGK Payı: ~{med.patientCopayEstimated.toFixed(2)} ₺
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Detaylı İlaç Açıklaması (Ne İşe Yarar & Nasıl Kullanılır) */}
-                    <div className="my-3 space-y-2 text-xs leading-relaxed">
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-slate-800">
-                        <strong className="font-black text-slate-900 block mb-0.5">
-                          💊 Ne İşe Yarar (Endikasyonlar):
-                        </strong>
-                        <p>{med.indications}</p>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-emerald-950">
-                        <strong className="font-black text-emerald-900 block mb-0.5">
-                          🕒 Nasıl Kullanılır (Aç / Tok & Doz):
-                        </strong>
-                        <p>{med.usageInstructions}</p>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-amber-950">
-                        <strong className="font-black text-amber-900 block mb-0.5">
-                          ⚠️ Eczacı & Reçete Uyarısı:
-                        </strong>
-                        <p>{med.prescriptionWarning}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Alt Barkod, SGK ve Reçete Bilgisi */}
-                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg">
-                      Barkod: {med.barcode}
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      {med.isReimbursedBySGK && (
-                        <span className="font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                          ✓ SGK Öder
-                        </span>
-                      )}
-                      <span
-                        className={`font-black uppercase px-2 py-0.5 rounded-md ${
-                          med.prescriptionType.includes("Reçetesiz")
-                            ? "bg-blue-100 text-blue-900"
-                            : med.prescriptionType.includes("Yeşil")
-                            ? "bg-emerald-200 text-emerald-950"
-                            : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {med.prescriptionType}
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-
-            {filteredMedicines.length === 0 && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-                <Pill size={36} className="text-slate-400 mx-auto" />
-                <h3 className="text-base font-black text-slate-900">Aranan kriterde ilaç bulunamadı</h3>
-                <p className="text-xs text-slate-500">
-                  Lütfen kategori filtresini "Tümü" yapın veya farklı bir ilaç/etken madde adı yazın.
-                </p>
+      {/* Birleşik Arama & Filtre Kontrol Çubuğu */}
+      <section className="bg-white/95 backdrop-blur-xs border-b border-slate-200 sticky top-[60px] lg:top-[68px] z-20">
+        <div className="container max-w-6xl mx-auto px-4 py-3 space-y-2.5">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+            {/* Canlı Arama */}
+            <div className="relative flex-1 min-w-0">
+              <Search
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="İlaç adı, etken madde, ne işe yarar, ATC veya barkod ara..."
+                aria-label="İlaç rehberinde ara"
+                className="w-full h-10 sm:h-11 pl-10 pr-9 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-red-600 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+              />
+              {searchTerm && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMedicineCategory("Tümü");
-                    setSearchTerm("");
-                  }}
-                  className="button button-primary text-xs px-4 py-2 rounded-xl mt-2"
+                  onClick={() => setSearchTerm("")}
+                  aria-label="Aramayı temizle"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
-                  Tüm İlaçları Göster ({MEDICINES_DATABASE.length})
+                  <X size={15} />
                 </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 2. SAĞLIK, NÖBETÇİ ECZANE & E-DEVLET BLOG YAZILARI (SEO MAKALELERİ) */}
-        {activeTab === "rehber" && (
-          <div className="space-y-6">
-            {/* Görsel Hero Blog Başlığı */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row items-center justify-between gap-5">
-              <div className="space-y-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-xs font-extrabold border border-red-200">
-                  <ShieldCheck size={14} /> GÜNCEL SAĞLIK & MEVZUAT KÜTÜPHANESİ
-                </span>
-                <h2 className="text-xl sm:text-3xl font-black text-slate-900">
-                  Nöbetçi Eczane, Acil Hastane ve İlaç Kullanım Rehberi
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
-                  T.C. Sağlık Bakanlığı TİTCK, SGK MEDULA ve Türk Eczacıları Birliği mevzuatlarına
-                  uygun olarak hazırlanan doğrulanmış hasta bilgilendirme rehberleri.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 shrink-0 w-full md:w-auto">
-                <Link
-                  href="/"
-                  className="flex-1 md:flex-initial button button-primary text-xs py-2.5 px-4 rounded-xl"
-                >
-                  <MapPin size={14} /> Nöbetçi Eczaneler
-                </Link>
-                <Link
-                  href="/en-yakin-hastane"
-                  className="flex-1 md:flex-initial button button-secondary text-xs py-2.5 px-4 rounded-xl"
-                >
-                  <Building2 size={14} /> En Yakın Hastane
-                </Link>
-              </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 gap-5">
-              {filteredArticles.map((article, idx) => {
-                const isExpanded = expandedArticle === article.id;
+            {/* Reçete Durumu Segmented Kontrolü */}
+            <div
+              className="grid grid-cols-3 sm:inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200 shrink-0"
+              role="group"
+              aria-label="Reçete durumuna göre filtrele"
+            >
+              <button
+                type="button"
+                onClick={() => setPrescriptionFilter("all")}
+                className={`min-h-8 px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  prescriptionFilter === "all"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tümü
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrescriptionFilter("otc")}
+                className={`min-h-8 px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  prescriptionFilter === "otc"
+                    ? "bg-white text-emerald-800 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Reçetesiz
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrescriptionFilter("rx")}
+                className={`min-h-8 px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  prescriptionFilter === "rx"
+                    ? "bg-white text-amber-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Reçeteli
+              </button>
+            </div>
+
+            {/* Kategori ve Sıralama Seçicileri */}
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <select
+                value={medicineCategory}
+                onChange={(e) => setMedicineCategory(e.target.value)}
+                aria-label="İlaç kategorisi"
+                className="h-10 sm:h-11 px-3 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:border-red-600 focus:outline-none cursor-pointer min-w-0 sm:max-w-[230px]"
+              >
+                <option value="Tümü">
+                  Tüm Kategoriler ({stats.total.toLocaleString("tr-TR")})
+                </option>
+                {categories.map((cat) => (
+                  <option key={cat.name} value={cat.name}>
+                    {cat.name} ({cat.count.toLocaleString("tr-TR")})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Sıralama"
+                className="h-10 sm:h-11 px-3 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:border-red-600 focus:outline-none cursor-pointer shrink-0"
+              >
+                <option value="default">Önerilen Sıra</option>
+                <option value="price-asc">Fiyat: Artan</option>
+                <option value="price-desc">Fiyat: Azalan</option>
+                <option value="name-asc">İsim: A → Z</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Alt Durum Satırı */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="flex items-center gap-2 tabular-nums">
+              {loading && <Loader2 size={13} className="animate-spin text-red-600 shrink-0" />}
+              <span>
+                Listelenen:{" "}
+                <strong className="text-slate-900">{items.length.toLocaleString("tr-TR")}</strong> /{" "}
+                <strong className="text-slate-900">
+                  {totalMatches.toLocaleString("tr-TR")}
+                </strong>{" "}
+                ilaç
+              </span>
+              {(searchTerm || prescriptionFilter !== "all" || medicineCategory !== "Tümü") && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="text-red-700 hover:underline font-semibold cursor-pointer"
+                  >
+                    Filtreleri sıfırla
+                  </button>
+                </>
+              )}
+            </div>
+
+            {expandedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpandedIds({})}
+                className="text-slate-700 hover:text-slate-900 font-semibold underline cursor-pointer"
+              >
+                Açık detayları daralt ({expandedCount})
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Ana Tek Sayfa İlaç Listesi (Özet Satırlar + Yanında Genişlet Butonu) */}
+      <div className="container max-w-6xl mx-auto px-4 pt-5 space-y-6">
+        {!loading && items.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+            <Pill size={30} className="text-slate-400 mx-auto" />
+            <h2 className="text-base font-bold text-slate-900">Eşleşen ilaç bulunamadı</h2>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="min-h-10 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+            >
+              Tüm İlaçları Göster ({stats.total.toLocaleString("tr-TR")})
+            </button>
+          </div>
+        ) : (
+          <section
+            aria-label="Tüm ilaçlar özet listesi"
+            className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+          >
+            {/* Masaüstü Sütun Başlıkları */}
+            <div className="hidden lg:grid lg:grid-cols-12 gap-4 items-center px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <div className="col-span-3">İlaç Adı &amp; Etken Madde</div>
+              <div className="col-span-2">Reçete Durumu</div>
+              <div className="col-span-2">Fiyat / SGK</div>
+              <div className="col-span-4">Ne İşe Yarar (Özet)</div>
+              <div className="col-span-1 text-right">Detay</div>
+            </div>
+
+            {/* İlaç Satırları */}
+            <div className="divide-y divide-slate-200">
+              {items.map((med) => {
+                const isExpanded = !!expandedIds[med.id];
+                const rxMeta = getShortPrescriptionMeta(med);
+                const hasPrice = med.publicSalePrice !== null;
+                const workerCopay =
+                  hasPrice && med.isReimbursedBySGK
+                    ? Number((med.publicSalePrice! * 0.2).toFixed(2))
+                    : med.publicSalePrice;
 
                 return (
                   <article
-                    key={article.id}
-                    id={article.slug}
-                    className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:border-slate-300 transition-all"
+                    key={med.id}
+                    className={`transition-colors ${
+                      isExpanded ? "bg-slate-50/40" : "hover:bg-slate-50/60"
+                    }`}
                   >
-                    {/* Görsel Renkli Üst Şerit */}
-                    <div
-                      className={`bg-gradient-to-r ${article.accentColor} px-5 py-3 text-white flex flex-wrap items-center justify-between gap-2`}
-                    >
-                      <span className="text-[11px] font-black uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-md">
-                        #{idx + 1} · {article.category}
-                      </span>
-                      <div className="flex items-center gap-3 text-xs font-bold text-white/90">
-                        <span className="flex items-center gap-1">
-                          <Calendar size={13} /> {article.date}
-                        </span>
-                        <span>·</span>
-                        <span className="flex items-center gap-1">
-                          <Clock size={13} /> {article.readTime}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="p-5 sm:p-7">
-                      <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug mb-2.5">
-                        {article.title}
-                      </h2>
-
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-                        {article.excerpt}
-                      </p>
-
-                      {/* SEO Anahtar Kelime Etiketleri */}
-                      <div className="flex flex-wrap gap-1.5 mb-4">
-                        {article.keywords.map((kw) => (
-                          <span
-                            key={kw}
-                            className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600"
-                          >
-                            #{kw}
-                          </span>
-                        ))}
-                      </div>
-
-                      {/* Detaylı Açılır İçerik */}
-                      {isExpanded && (
-                        <div className="mt-5 pt-5 border-t border-slate-100 space-y-5">
-                          <div className="p-4 bg-red-50/50 rounded-xl border border-red-100 text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed">
-                            {article.content.intro}
+                    <div className="px-4 sm:px-5 py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-4 items-start lg:items-center">
+                      {/* 1. İlaç Adı & Etken Madde */}
+                      <div className="lg:col-span-3 min-w-0">
+                        <div className="flex items-start justify-between gap-3 lg:block">
+                          <div className="min-w-0">
+                            <h2 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug break-words">
+                              {med.name}
+                            </h2>
+                            <p className="text-xs text-slate-500 mt-0.5 truncate">
+                              {med.activeIngredient} · {med.category}
+                            </p>
                           </div>
 
-                          {article.content.sections.map((sec, sIdx) => (
-                            <div key={sIdx} className="space-y-2">
-                              <h3 className="text-sm sm:text-base font-black text-slate-900">
-                                {sec.heading}
-                              </h3>
-                              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                                {sec.body}
-                              </p>
-                              {sec.highlights && (
-                                <ul className="mt-2 space-y-1.5 pl-1">
-                                  {sec.highlights.map((h, hIdx) => (
-                                    <li
-                                      key={hIdx}
-                                      className="flex items-start gap-2 text-xs sm:text-sm text-slate-800 font-medium"
-                                    >
-                                      <CheckCircle2
-                                        size={15}
-                                        className="text-emerald-600 shrink-0 mt-0.5"
-                                      />
-                                      <span>{h}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                            </div>
-                          ))}
-
-                          {article.content.faq && article.content.faq.length > 0 && (
-                            <div className="mt-5 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
-                              <h4 className="text-xs font-black uppercase text-slate-500">
-                                Sıkça Sorulan Sorular:
-                              </h4>
-                              {article.content.faq.map((f, fIdx) => (
-                                <div key={fIdx} className="space-y-1">
-                                  <p className="text-xs sm:text-sm font-bold text-slate-900">
-                                    S: {f.q}
-                                  </p>
-                                  <p className="text-xs sm:text-sm text-slate-600">C: {f.a}</p>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                          {/* Mobilde Sağ Üstte Fiyat / SGK */}
+                          <div className="lg:hidden text-right shrink-0">
+                            {hasPrice ? (
+                              <>
+                                <p className="font-mono font-bold text-base text-slate-900 tabular-nums whitespace-nowrap">
+                                  {formatPriceTr(med.publicSalePrice!)}
+                                </p>
+                                <p className="text-[11px] text-slate-500 whitespace-nowrap">
+                                  {med.isReimbursedBySGK ? "SGK Öder" : "SGK Dışı"}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-xs font-bold text-slate-900 whitespace-nowrap">
+                                  {med.isReimbursedBySGK ? "SGK Öder" : "Eczane Satışlı"}
+                                </p>
+                                <p className="text-[11px] text-slate-500 whitespace-nowrap">
+                                  TİTCK Kayıtlı
+                                </p>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      )}
+                      </div>
 
-                      {/* Alt Aksiyon ve İç Link Çubuğu */}
-                      <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedArticle(isExpanded ? null : article.id)}
-                            className="min-h-10 button button-secondary text-xs font-black inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl cursor-pointer"
-                          >
-                            <span>{isExpanded ? "Yazıyı Daralt" : "Tamamını Oku"}</span>
-                            <ArrowRight
-                              size={14}
-                              className={isExpanded ? "rotate-90 transition-transform" : ""}
-                            />
-                          </button>
+                      {/* 2. Reçete Durumu */}
+                      <div className="lg:col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {rxMeta.tone === "otc" ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+                            <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                            <span>{rxMeta.label}</span>
+                          </span>
+                        ) : rxMeta.tone === "controlled" ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 whitespace-nowrap">
+                            <ShieldAlert size={15} className="text-rose-600 shrink-0" />
+                            <span>{rxMeta.label}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 whitespace-nowrap">
+                            <FileText size={15} className="text-amber-600 shrink-0" />
+                            <span>{rxMeta.label}</span>
+                          </span>
+                        )}
+                      </div>
 
-                          <Link
-                            href={article.relatedRoute.href}
-                            className="min-h-10 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
-                          >
-                            <span>{article.relatedRoute.label}</span>
-                            <ArrowRight size={13} />
-                          </Link>
-                        </div>
+                      {/* 3. Fiyat / SGK (Masaüstü) */}
+                      <div className="hidden lg:block lg:col-span-2">
+                        {hasPrice ? (
+                          <>
+                            <p className="font-mono font-bold text-[15px] text-slate-900 tabular-nums whitespace-nowrap">
+                              {formatPriceTr(med.publicSalePrice!)}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                              {med.isReimbursedBySGK && med.patientCopayEstimated !== null
+                                ? `SGK Öder · Pay ~${formatPriceTr(med.patientCopayEstimated)}`
+                                : "SGK Dışı"}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-xs font-bold text-slate-900 whitespace-nowrap">
+                              {med.isReimbursedBySGK ? "SGK Öder" : "SGK Dışı"}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">
+                              {med.sgkEquivalentGroup
+                                ? `Eşdeğer: ${med.sgkEquivalentGroup}`
+                                : "TİTCK Resmi Liste"}
+                            </p>
+                          </>
+                        )}
+                      </div>
 
+                      {/* 4. Ne İşe Yarar (Kısa Özet) */}
+                      <div className="lg:col-span-4 min-w-0">
+                        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed line-clamp-2">
+                          <span className="lg:hidden font-semibold text-slate-900">
+                            Ne işe yarar:{" "}
+                          </span>
+                          {med.indications}
+                        </p>
+                      </div>
+
+                      {/* 5. Genişlet / Daralt Butonu */}
+                      <div className="lg:col-span-1 flex items-center justify-end pt-1 lg:pt-0">
                         <button
                           type="button"
-                          onClick={() => copyShareLink(article.slug)}
-                          className="min-h-10 text-slate-600 hover:text-slate-900 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                          title="Bağlantıyı Paylaş"
+                          onClick={() => toggleMedicine(med.id)}
+                          aria-expanded={isExpanded}
+                          className={`min-h-10 w-full lg:w-auto px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            isExpanded
+                              ? "bg-slate-900 text-white hover:bg-slate-800"
+                              : "bg-white text-slate-800 border border-slate-300 hover:border-slate-400 hover:bg-slate-100"
+                          }`}
                         >
-                          <Share2 size={14} /> Paylaş
+                          <span>{isExpanded ? "Daralt" : "Genişlet"}</span>
+                          {isExpanded ? (
+                            <ChevronUp size={15} className="shrink-0" />
+                          ) : (
+                            <ChevronDown size={15} className="shrink-0" />
+                          )}
                         </button>
                       </div>
                     </div>
+
+                    {/* Genişletilmiş Detay Alanı */}
+                    {isExpanded && (
+                      <div className="px-4 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="space-y-1">
+                            <h3 className="text-xs font-bold text-slate-900">Ne İşe Yarar</h3>
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                              {med.indications}
+                            </p>
+                          </div>
+
+                          <div className="space-y-1">
+                            <h3 className="text-xs font-bold text-slate-900">Kullanım</h3>
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                              {med.usageInstructions}
+                            </p>
+                          </div>
+
+                          <div className="space-y-1">
+                            <h3 className="text-xs font-bold text-slate-900">Reçete &amp; Uyarı</h3>
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                              {med.prescriptionWarning}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="pt-3.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 text-xs">
+                          <div>
+                            <p className="text-slate-500">Eczane Fiyatı (PSF)</p>
+                            <p className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                              {hasPrice ? formatPriceTr(med.publicSalePrice!) : "TİTCK Güncel Tarife"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">SGK Durumu</p>
+                            <p className="font-semibold text-slate-900 tabular-nums mt-0.5">
+                              {hasPrice &&
+                              med.isReimbursedBySGK &&
+                              med.patientCopayEstimated !== null &&
+                              workerCopay !== null
+                                ? `Emekli ${formatPriceTr(med.patientCopayEstimated)} / Çalışan ${formatPriceTr(workerCopay)}`
+                                : med.isReimbursedBySGK
+                                ? `SGK Öder${med.sgkPublicNo ? ` (${med.sgkPublicNo})` : ""}`
+                                : "SGK Dışı"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">Reçete Sınıfı</p>
+                            <p className="font-semibold text-slate-900 mt-0.5">
+                              {med.prescriptionType}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">
+                              {med.atcCode ? "ATC / Uygulama" : "Kamu Taban"}
+                            </p>
+                            <p className="font-mono font-semibold text-slate-800 mt-0.5">
+                              {med.atcCode
+                                ? `${med.atcCode}${med.usageRoute ? ` · ${med.usageRoute}` : ""}`
+                                : med.publicBasePrice !== null
+                                ? formatPriceTr(med.publicBasePrice)
+                                : med.usageRoute || "-"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">Üretici Firma</p>
+                            <p className="font-semibold text-slate-800 mt-0.5">
+                              {med.manufacturer}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">Barkod</p>
+                            <p className="font-mono font-semibold text-slate-800 tabular-nums mt-0.5">
+                              {med.barcode}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <span className="text-slate-500">
+                            Etken madde:{" "}
+                            <strong className="text-slate-800">{med.activeIngredient}</strong>
+                          </span>
+                          <div className="flex flex-wrap items-center gap-4 font-semibold">
+                            <Link
+                              href="/"
+                              className="text-red-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <span>En Yakın Nöbetçi Eczane</span>
+                              <ArrowRight size={13} />
+                            </Link>
+                            <Link
+                              href="/sgk-katki-payi-hesaplayici"
+                              className="text-slate-700 hover:text-slate-900 hover:underline whitespace-nowrap"
+                            >
+                              SGK Katkı Payı Hesapla
+                            </Link>
+                            <Link
+                              href="/ilac-etkilesim"
+                              className="text-slate-700 hover:text-slate-900 hover:underline whitespace-nowrap"
+                            >
+                              İlaç Etkileşim Kontrolü
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}
             </div>
-          </div>
-        )}
 
-        {/* 3. REÇETELİ VS REÇETESİZ İLAÇLAR KILAVUZU */}
-        {activeTab === "recete" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl border border-emerald-200 p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center gap-2 pb-4 border-b border-slate-100 text-emerald-800">
-                <CheckCircle2 size={24} className="text-emerald-600 shrink-0" />
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-slate-900">
-                    Reçetesiz (OTC) Serbest İlaçlar
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Doktor reçetesi olmadan eczaneden doğrudan temin edilebilir
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3 mt-4 text-xs sm:text-sm">
-                {MEDICINES_DATABASE.filter((m) => m.prescriptionType.includes("Reçetesiz")).map(
-                  (m) => (
-                    <div
-                      key={m.id}
-                      className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100"
-                    >
-                      <div className="flex justify-between items-start gap-2">
-                        <strong className="font-black text-slate-900">{m.name}</strong>
-                        <span className="font-mono font-black text-emerald-800 shrink-0">
-                          {m.publicSalePrice.toFixed(2)} ₺
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">{m.indications}</p>
-                      <span className="text-[11px] font-semibold text-emerald-900 mt-1 block">
-                        ✓ {m.usageInstructions}
-                      </span>
-                    </div>
-                  )
-                )}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-amber-200 p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center gap-2 pb-4 border-b border-slate-100 text-amber-800">
-                <AlertTriangle size={24} className="text-amber-600 shrink-0" />
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-slate-900">
-                    Reçeteli (Zorunlu) İlaçlar
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Yasal zorunluluk: Yalnızca hekim reçetesiyle verilebilir
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3 mt-4 text-xs sm:text-sm">
-                {MEDICINES_DATABASE.filter((m) => !m.prescriptionType.includes("Reçetesiz")).map(
-                  (m) => (
-                    <div
-                      key={m.id}
-                      className="p-3 bg-amber-50/60 rounded-xl border border-amber-100"
-                    >
-                      <div className="flex justify-between items-start gap-2">
-                        <strong className="font-black text-slate-900">{m.name}</strong>
-                        <span className="font-mono font-black text-amber-900 shrink-0">
-                          {m.publicSalePrice.toFixed(2)} ₺
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">{m.indications}</p>
-                      <span className="text-[11px] font-semibold text-amber-950 mt-1 block">
-                        ⚠️ {m.prescriptionWarning}
-                      </span>
-                    </div>
-                  )
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 4. AĞRI KESİCİLER KARŞILAŞTIRMA TABLOSU (Mobil Kart + Masaüstü Tablo) */}
-        {activeTab === "agrikesici" && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="p-2.5 rounded-xl bg-red-50 text-red-600 font-bold shrink-0">
-                    <Pill size={22} />
-                  </span>
-                  <div>
-                    <h2 className="text-lg sm:text-2xl font-black text-slate-900">
-                      Sık Kullanılan Ağrı Kesiciler Karşılaştırma Rehberi
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Markalar, Etken Maddeler, Mideye Etkisi ve Yaklaşık Fiyat Aralıkları
-                    </p>
-                  </div>
-                </div>
-
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 self-start md:self-auto">
-                  <AlertTriangle size={14} className="text-amber-600" />
-                  Eczacı Danışımı Önerilir
-                </span>
-              </div>
-            </div>
-
-            {/* Mobil Kart Görünümü */}
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {PAINKILLER_GUIDE.map((p, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-2"
+            {/* Sayfalama / Daha Fazla Yükle */}
+            {hasMore && (
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => fetchMedicinesPage(page + 1, true)}
+                  className="min-h-10 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <strong className="text-sm font-black text-slate-900 block">{p.brand}</strong>
-                      <span className="text-xs font-bold text-slate-600">
-                        {p.activeIngredient} ({p.category})
-                      </span>
-                    </div>
-                    <span className="font-mono font-black text-xs text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-lg shrink-0">
-                      {p.priceRange}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-700">{p.indications}</p>
-                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold text-slate-800">{p.usageAdvice}</span>
-                    <span className="bg-amber-50 text-amber-900 px-2 py-0.5 rounded font-semibold">
-                      {p.stomachEffect}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Masaüstü Tablo Görünümü */}
-            <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200">
-                    <tr className="text-slate-700 font-extrabold uppercase text-[11px]">
-                      <th className="py-3 px-4">İlaç / Marka</th>
-                      <th className="py-3 px-4">Etken Madde & Tür</th>
-                      <th className="py-3 px-4">Kullanım Alanı</th>
-                      <th className="py-3 px-4">Mideye Etkisi / Aç-Tok</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Resmi Eşdeğer Bant</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {PAINKILLER_GUIDE.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 font-black text-slate-900 text-sm">{p.brand}</td>
-                        <td className="py-3.5 px-4 text-slate-700">
-                          <strong className="text-slate-900 block font-bold">
-                            {p.activeIngredient}
-                          </strong>
-                          <span className="text-[10px] text-slate-500">{p.category}</span>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700 max-w-xs font-medium">
-                          {p.indications}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700">
-                          <span className="font-semibold text-slate-900 block">
-                            {p.usageAdvice}
-                          </span>
-                          <span className="text-[11px] text-amber-900 bg-amber-50 px-1.5 py-0.2 rounded mt-0.5 inline-block">
-                            {p.stomachEffect}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="font-mono font-black text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-lg text-xs">
-                            {p.priceRange}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                  {loadingMore && <Loader2 size={15} className="animate-spin shrink-0" />}
+                  <span>
+                    Daha Fazla İlaç Yükle ({(totalMatches - items.length).toLocaleString("tr-TR")}{" "}
+                    kaldı)
+                  </span>
+                </button>
               </div>
-            </div>
-          </div>
+            )}
+          </section>
         )}
+
+        {/* Açılır-Kapanır Ağrı Kesiciler Hızlı Karşılaştırma */}
+        <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">
+              Ağrı Kesiciler Hızlı Karşılaştırma ({PAINKILLER_GUIDE.length} grup)
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowPainkillerTable((prev) => !prev)}
+              aria-expanded={showPainkillerTable}
+              className="min-h-10 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>{showPainkillerTable ? "Gizle" : "Genişlet"}</span>
+              {showPainkillerTable ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </button>
+          </div>
+
+          {showPainkillerTable && (
+            <div className="border-t border-slate-200 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <tr>
+                    <th className="py-3 px-4">İlaç / Marka</th>
+                    <th className="py-3 px-4">Etken Madde</th>
+                    <th className="py-3 px-4">Ne İşe Yarar</th>
+                    <th className="py-3 px-4">Aç / Tok</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Fiyat Bandı</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {PAINKILLER_GUIDE.map((p) => (
+                    <tr key={p.brand} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 font-bold text-slate-900">{p.brand}</td>
+                      <td className="py-3 px-4 text-slate-700">{p.activeIngredient}</td>
+                      <td className="py-3 px-4 text-slate-700 max-w-xs">{p.indications}</td>
+                      <td className="py-3 px-4 text-slate-700">{p.usageAdvice}</td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                        {p.priceRange}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <p className="text-xs text-slate-500 text-center">
+          Bilgilendirme amaçlıdır; ilaç kullanımından önce hekiminize veya eczacınıza danışın.
+        </p>
       </div>
     </main>
   );

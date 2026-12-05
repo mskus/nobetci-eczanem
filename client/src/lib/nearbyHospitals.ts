@@ -54,13 +54,12 @@ export async function getNearbyHospitals(
   const query = `[out:json][timeout:12];(nwr["amenity"~"hospital|clinic"]["name"](around:18000,${latitude},${longitude});nwr["healthcare"~"hospital|clinic|centre"]["name"](around:18000,${latitude},${longitude}););out center 100;`;
   const endpoints = [
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
   ];
   const requestController = new AbortController();
   const requestSignal = signal
-    ? AbortSignal.any([signal, requestController.signal, AbortSignal.timeout(12000)])
-    : AbortSignal.any([requestController.signal, AbortSignal.timeout(12000)]);
+    ? AbortSignal.any([signal, requestController.signal, AbortSignal.timeout(10000)])
+    : AbortSignal.any([requestController.signal, AbortSignal.timeout(10000)]);
 
   try {
     const data = await Promise.any(
@@ -71,8 +70,12 @@ export async function getNearbyHospitals(
           signal: requestSignal,
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const ct = response.headers.get("content-type") || "";
+        if (!ct.includes("json")) throw new Error("Non-JSON response");
         const candidate = await response.json();
-        if (!Array.isArray(candidate.elements)) throw new Error("Harita yanıtı geçersiz");
+        if (!Array.isArray(candidate.elements) || candidate.elements.length === 0) {
+          throw new Error("Harita yanıtı geçersiz");
+        }
         return candidate;
       })
     );

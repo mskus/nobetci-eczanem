@@ -910,3 +910,29 @@ export function getFacilitiesByCity(
 
   return list;
 }
+
+export function getNearestVerifiedFacilities(
+  latitude: number,
+  longitude: number,
+  facilityType?: FacilityType | "all",
+  maxRadiusKm = 60
+): HealthFacility[] {
+  let list = VERIFIED_FACILITIES;
+
+  if (facilityType && facilityType !== "all") {
+    list = list.filter((f) => f.type === facilityType);
+  }
+
+  return list
+    .map((f) => ({
+      ...f,
+      distance: Number(
+        calculateDistanceKm(latitude, longitude, f.location.latitude, f.location.longitude).toFixed(
+          2
+        )
+      ),
+    }))
+    .filter((f) => (f.distance ?? 999) <= maxRadiusKm)
+    .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999));
+}
+

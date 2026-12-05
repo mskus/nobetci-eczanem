@@ -57,6 +57,7 @@ function Router() {
           <Route path="/ilac-etkilesim" component={HealthPortalTools} />
           <Route path="/kan-bagisi" component={HealthPortalTools} />
           <Route path="/ilk-yardim" component={HealthPortalTools} />
+          <Route path="/ilac-rehberi" component={Blog} />
           <Route path="/blog" component={Blog} />
           <Route path="/veri-kaynaklari" component={DataSources} />
           <Route path="/reklam-ver" component={Advertise} />

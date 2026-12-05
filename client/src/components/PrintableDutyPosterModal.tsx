@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
-import {
-  FileDown,
-  Loader2,
-  MapPin,
-  Printer,
-  SortAsc,
-  X,
-} from "lucide-react";
+import { FileDown, Loader2, MapPin, Printer, X } from "lucide-react";
 import { toast } from "sonner";
-import { buildPharmacyDirections, type RawPharmacy } from "@/lib/pharmacyService";
 import {
-  calculateDistanceKm,
+  buildPharmacyDirections,
+  fetchNearest26PharmaciesAuto,
+  type RawPharmacy,
+} from "@/lib/pharmacyService";
+import {
   formatDistance,
   getDistrictCoordinates,
   isUserInSelectedCity,
@@ -56,6 +52,16 @@ export function formatPosterPhones(phoneStr?: string | null): string {
   return formatted.join(" / ");
 }
 
+function buildCompactMapsUrl(p: RawPharmacy): string {
+  if (p.hasExactLocation && p.location?.latitude && p.location?.longitude) {
+    const lat = Number(p.location.latitude).toFixed(6);
+    const lng = Number(p.location.longitude).toFixed(6);
+    return `https://maps.google.com/?q=${lat},${lng}`;
+  }
+  const query = `${p.name} ${p.district?.name || ""} ${p.city?.name || ""}`.trim();
+  return `https://maps.google.com/?q=${encodeURIComponent(query)}`;
+}
+
 function formatDateTr(isoDate?: string): { startText: string; endText: string } {
   const base = isoDate ? new Date(`${isoDate}T12:00:00`) : new Date();
   const valid = !Number.isNaN(base.getTime()) ? base : new Date();
@@ -80,7 +86,8 @@ function formatDateTr(isoDate?: string): { startText: string; endText: string } 
 function wrapCanvasLines(
   ctx: CanvasRenderingContext2D,
   text: string,
-  maxWidth: number
+  maxWidth: number,
+  maxLines?: number
 ): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
@@ -94,10 +101,29 @@ function wrapCanvasLines(
     } else {
       lines.push(current);
       current = words[i];
+      if (maxLines && lines.length >= maxLines - 1) {
+        // Pack remainder on final allowed line
+        const rest = [current, ...words.slice(i + 1)].join(" ");
+        let trimmed = rest;
+        while (trimmed.length > 3 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+          trimmed = trimmed.slice(0, -1).trimEnd();
+        }
+        lines.push(rest === trimmed ? trimmed : `${trimmed}…`);
+        return lines;
+      }
     }
   }
   lines.push(current);
-  return lines;
+  return maxLines ? lines.slice(0, maxLines) : lines;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 }
 
 export function PrintableDutyPosterModal({
@@ -110,10 +136,28 @@ export function PrintableDutyPosterModal({
   dutyDate,
   userLocation,
 }: PrintableDutyPosterModalProps) {
-  const [sortMode, setSortMode] = useState<"nearest" | "district">("nearest");
-  const [maxItems, setMaxItems] = useState<number>(0); // 0 = all
-  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [loadingNearest, setLoadingNearest] = useState(false);
+  const [nearest26, setNearest26] = useState<RawPharmacy[]>([]);
+  const [resolvedDate, setResolvedDate] = useState<string | undefined>(dutyDate);
+  const [portalQrDataUrl, setPortalQrDataUrl] = useState<string>("");
+  const [pharmacyQrMap, setPharmacyQrMap] = useState<Record<string, string>>({});
   const [exportingPdf, setExportingPdf] = useState(false);
+
+  const anchorCoords = useMemo(() => {
+    if (userLocation && isUserInSelectedCity(userLocation, city)) {
+      return {
+        latitude: userLocation.latitude,
+        longitude: userLocation.longitude,
+        label: "GPS Konumunuz",
+      };
+    }
+    const fallback = getDistrictCoordinates(city, district);
+    return {
+      latitude: fallback.lat,
+      longitude: fallback.lng,
+      label: district && district !== "Tümü" ? `${district}, ${city}` : city,
+    };
+  }, [userLocation, city, district]);
 
   const sharePageUrl = useMemo(() => {
     const cSlug = toTurkishSlug(city);
@@ -121,39 +165,50 @@ export function PrintableDutyPosterModal({
     return `https://nobetcieczane.life${buildLocalizedAreaPath("tr", cSlug, dSlug)}`;
   }, [city, district]);
 
+  // Fetch nearest 26 pharmacies across city/district boundaries when modal opens
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoadingNearest(true);
+
+    fetchNearest26PharmaciesAuto(
+      anchorCoords.latitude,
+      anchorCoords.longitude,
+      pharmacies
+    )
+      .then((res) => {
+        if (!active) return;
+        setNearest26(res.pharmacies.slice(0, 26));
+        setResolvedDate(res.date || dutyDate);
+      })
+      .catch(() => {
+        if (!active) return;
+        setNearest26(pharmacies.slice(0, 26));
+      })
+      .finally(() => {
+        if (active) setLoadingNearest(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, anchorCoords.latitude, anchorCoords.longitude, pharmacies, dutyDate]);
+
+  // Generate portal QR code
   useEffect(() => {
     if (!open) return;
     QRCode.toDataURL(sharePageUrl, {
-      width: 240,
+      width: 220,
       margin: 1,
+      errorCorrectionLevel: "M",
       color: { dark: "#111827", light: "#ffffff" },
     })
-      .then((url) => setQrDataUrl(url))
+      .then((url) => setPortalQrDataUrl(url))
       .catch(() => {});
   }, [open, sharePageUrl]);
 
-  const enrichedPharmacies = useMemo(() => {
-    const fallbackCenter = getDistrictCoordinates(city, district);
-    const activeOrigin =
-      userLocation && isUserInSelectedCity(userLocation, city)
-        ? userLocation
-        : { latitude: fallbackCenter.lat, longitude: fallbackCenter.lng };
-
-    const withDist = pharmacies.map((p) => {
-      let dist = p.distance;
-      if (
-        dist === undefined &&
-        p.hasExactLocation &&
-        p.location?.latitude &&
-        p.location?.longitude
-      ) {
-        dist = calculateDistanceKm(
-          activeOrigin.latitude,
-          activeOrigin.longitude,
-          p.location.latitude,
-          p.location.longitude
-        );
-      }
+  const posterItems = useMemo(() => {
+    return nearest26.slice(0, 26).map((p, idx) => {
       const dir = buildPharmacyDirections(
         p.address || "",
         p.landmark,
@@ -161,367 +216,328 @@ export function PrintableDutyPosterModal({
         p.district?.name,
         p.city?.name || city
       );
+      const key = p.id || `${p.name}-${idx}`;
+      const cityLabel = (p.city?.name || city).toLocaleUpperCase("tr-TR");
+      const distLabel = (p.district?.name || "").toLocaleUpperCase("tr-TR");
+      const areaLabel = distLabel && distLabel !== cityLabel ? `${distLabel} / ${cityLabel}` : cityLabel;
+
       return {
+        key,
+        rank: idx + 1,
         raw: p,
-        distanceKm: dist,
+        name: p.name.toLocaleUpperCase("tr-TR"),
+        areaLabel,
+        distanceLabel: p.distance !== undefined ? formatDistance(p.distance) : null,
         cleanAddress: dir.cleanAddress.toLocaleUpperCase("tr-TR"),
         landmarkText: dir.landmarkText ? dir.landmarkText.toLocaleUpperCase("tr-TR") : "",
         phoneText: formatPosterPhones(p.phone),
-        districtName: (p.district?.name || district || city).toLocaleUpperCase("tr-TR"),
+        mapsUrl: buildCompactMapsUrl(p),
       };
     });
+  }, [nearest26, city]);
 
-    const sortedByDist = [...withDist].sort((a, b) => {
-      const da = a.distanceKm ?? Number.POSITIVE_INFINITY;
-      const db = b.distanceKm ?? Number.POSITIVE_INFINITY;
-      if (da !== db) return da - db;
-      return a.raw.name.localeCompare(b.raw.name, "tr");
+  // Generate crisp per-pharmacy Google Maps QR codes
+  useEffect(() => {
+    if (!open || posterItems.length === 0) return;
+    let active = true;
+
+    Promise.all(
+      posterItems.map(async (item) => {
+        try {
+          const dataUrl = await QRCode.toDataURL(item.mapsUrl, {
+            width: 140,
+            margin: 1,
+            errorCorrectionLevel: "M",
+            color: { dark: "#111827", light: "#ffffff" },
+          });
+          return [item.key, dataUrl] as const;
+        } catch {
+          return [item.key, ""] as const;
+        }
+      })
+    ).then((entries) => {
+      if (!active) return;
+      const nextMap: Record<string, string> = {};
+      for (const [k, v] of entries) {
+        if (v) nextMap[k] = v;
+      }
+      setPharmacyQrMap(nextMap);
     });
 
-    const sliced = maxItems > 0 ? sortedByDist.slice(0, maxItems) : sortedByDist;
+    return () => {
+      active = false;
+    };
+  }, [open, posterItems]);
 
-    if (sortMode === "district") {
-      return [...sliced].sort((a, b) => {
-        const dc = a.districtName.localeCompare(b.districtName, "tr");
-        if (dc !== 0) return dc;
-        const da = a.distanceKm ?? Number.POSITIVE_INFINITY;
-        const db = b.distanceKm ?? Number.POSITIVE_INFINITY;
-        return da - db;
-      });
-    }
-    return sliced;
-  }, [pharmacies, userLocation, city, district, sortMode, maxItems]);
+  const { startText, endText } = useMemo(
+    () => formatDateTr(resolvedDate || dutyDate),
+    [resolvedDate, dutyDate]
+  );
 
-  const districtGroups = useMemo(() => {
-    const map = new Map<string, typeof enrichedPharmacies>();
-    for (const item of enrichedPharmacies) {
-      const key = item.districtName || "MERKEZ";
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(item);
-    }
-    return Array.from(map.entries());
-  }, [enrichedPharmacies]);
-
-  const { startText, endText } = useMemo(() => formatDateTr(dutyDate), [dutyDate]);
   const areaHeaderTitle = useMemo(() => {
-    const cUp = city.toLocaleUpperCase("tr-TR");
-    const dUp =
-      district && district !== "Tümü" ? district.toLocaleUpperCase("tr-TR") : "MERKEZ / TÜM İLÇELER";
+    const locUp = anchorCoords.label.toLocaleUpperCase("tr-TR");
     const dayUp = (dayLabel || "BUGÜN").toLocaleUpperCase("tr-TR");
-    return `${cUp} ${dUp} ${dayUp} NÖBETÇİ ECZANELER`;
-  }, [city, district, dayLabel]);
+    return `${locUp} · EN YAKIN ${posterItems.length} NÖBETÇİ ECZANE (${dayUp})`;
+  }, [anchorCoords.label, dayLabel, posterItems.length]);
 
   const handleDownloadPdf = async () => {
-    if (enrichedPharmacies.length === 0) return;
+    if (posterItems.length === 0) return;
     setExportingPdf(true);
     try {
-      const W = 1654; // Crisp A4 200 DPI
+      // Single crisp 200 DPI A4 sheet: 3 columns x 9 rows = 27 cells (26 nearest pharmacies + 1 portal QR cell)
+      const W = 1654;
       const H = 2339;
-      const PAD_X = 64;
-      const HEADER_H = 190;
-      const FOOTER_H = 185;
+      const PAD_X = 42;
+      const HEADER_H = 138;
+      const FOOTER_H = 66;
       const COLS = 3;
-      const COL_GAP = 22;
-      const ROW_GAP = 14;
+      const ROWS = 9;
+      const COL_GAP = 12;
+      const ROW_GAP = 10;
       const COL_W = (W - PAD_X * 2 - COL_GAP * (COLS - 1)) / COLS;
+      const BODY_TOP = HEADER_H + 12;
+      const BODY_BOTTOM = H - FOOTER_H - 12;
+      const ROW_H = (BODY_BOTTOM - BODY_TOP - ROW_GAP * (ROWS - 1)) / ROWS;
       const FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 
-      // Load QR image once if available
-      let qrImg: HTMLImageElement | null = null;
-      if (qrDataUrl) {
-        qrImg = await new Promise<HTMLImageElement | null>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = qrDataUrl;
-        });
-      }
+      // Preload all QR images
+      const [portalQrImg, cardQrImgs] = await Promise.all([
+        portalQrDataUrl ? loadImage(portalQrDataUrl) : Promise.resolve(null),
+        Promise.all(
+          posterItems.map(async (it) => {
+            const url = pharmacyQrMap[it.key];
+            if (!url) return [it.key, null] as const;
+            const img = await loadImage(url);
+            return [it.key, img] as const;
+          })
+        ),
+      ]);
+      const qrImgLookup = new Map(cardQrImgs);
 
-      // Build sequential card items (with optional district banner headers when sortMode === 'district')
-      type CardData = {
-        rank: number;
-        name: string;
-        districtName: string;
-        distanceLabel: string | null;
-        address: string;
-        landmark: string;
-        phone: string;
-      };
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d")!;
 
-      const cards: CardData[] = enrichedPharmacies.map((item, idx) => ({
-        rank: idx + 1,
-        name: item.raw.name.toLocaleUpperCase("tr-TR"),
-        districtName: item.districtName,
-        distanceLabel:
-          item.distanceKm !== undefined ? formatDistance(item.distanceKm) : null,
-        address: item.cleanAddress,
-        landmark: item.landmarkText,
-        phone: item.phoneText,
-      }));
+      // White paper background
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, H);
 
-      // Measure card heights accurately on a temp canvas
-      const measureCanvas = document.createElement("canvas");
-      measureCanvas.width = W;
-      measureCanvas.height = 400;
-      const mCtx = measureCanvas.getContext("2d")!;
+      // Top red accent trim
+      ctx.fillStyle = "#d71920";
+      ctx.fillRect(0, 0, W, 10);
 
-      const cardLayouts = cards.map((card) => {
-        const innerW = COL_W - 24;
-        mCtx.font = `800 22px ${FONT}`;
-        const titleText =
-          sortMode === "nearest" ? `#${card.rank} · ${card.name}` : card.name;
-        const titleLines = wrapCanvasLines(mCtx, titleText, innerW - (card.distanceLabel ? 72 : 0));
+      // Header Left
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#111827";
+      ctx.font = `900 18px ${FONT}`;
+      ctx.fillText("nobetcieczane.life", PAD_X, 46);
+      ctx.fillStyle = "#475569";
+      ctx.font = `700 13px ${FONT}`;
+      ctx.fillText("81 İl Canlı Nöbetçi Eczane", PAD_X, 68);
 
-        mCtx.font = `600 16px ${FONT}`;
-        const addrLines = wrapCanvasLines(mCtx, card.address, innerW);
+      // Header Right
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#111827";
+      ctx.font = `800 14px ${FONT}`;
+      ctx.fillText(`BAŞLANGIÇ: ${startText}`, W - PAD_X, 46);
+      ctx.fillText(`BİTİŞ: ${endText}`, W - PAD_X, 68);
 
-        mCtx.font = `600 15px ${FONT}`;
-        const lmLines = card.landmark
-          ? wrapCanvasLines(mCtx, `(${card.landmark})`, innerW)
-          : [];
+      // Header Center Title
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#003399";
+      ctx.font = `900 26px ${FONT}`;
+      ctx.fillText(areaHeaderTitle, W / 2, 102);
 
-        const height =
-          (sortMode === "district" ? 42 : 24) +
-          titleLines.length * 26 +
-          6 +
-          (sortMode === "nearest" ? 20 : 4) +
-          addrLines.length * 21 +
-          (lmLines.length > 0 ? lmLines.length * 19 + 4 : 0) +
-          10 +
-          26 +
-          16;
+      ctx.fillStyle = "#b91c1c";
+      ctx.font = `800 14px ${FONT}`;
+      ctx.fillText(
+        "İL VE İLÇE SINIRI OLMAKSIZIN KONUMDAN EN YAKINDAN UZAĞA SIRALI · HER ECZANENİN YANINDA HARİTA QR KODU",
+        W / 2,
+        125
+      );
 
-        return { card, titleLines, addrLines, lmLines, height };
-      });
+      // Header divider
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(PAD_X, HEADER_H);
+      ctx.lineTo(W - PAD_X, HEADER_H);
+      ctx.stroke();
 
-      // Paginate into pages cleanly (3 columns left-to-right row flow or balanced columns)
-      const BODY_TOP = HEADER_H + 16;
-      const BODY_BOTTOM = H - FOOTER_H - 18;
-      const MAX_BODY_H = BODY_BOTTOM - BODY_TOP;
+      // Draw all 26 cards in 3x9 grid
+      posterItems.forEach((item, index) => {
+        const row = Math.floor(index / COLS);
+        const col = index % COLS;
+        const x = PAD_X + col * (COL_W + COL_GAP);
+        const y = BODY_TOP + row * (ROW_H + ROW_GAP);
 
-      const pages: Array<typeof cardLayouts> = [];
-      let currentPage: typeof cardLayouts = [];
-      let colHeights = [0, 0, 0];
+        // Card border & background
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x, y, COL_W, ROW_H);
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, COL_W, ROW_H);
 
-      // Maintain top-to-bottom rank order across rows of 3 cards for easy nearest scanning
-      for (let i = 0; i < cardLayouts.length; ) {
-        const row = cardLayouts.slice(i, i + COLS);
-        const rowMaxH = Math.max(...row.map((r) => r.height));
-        const currentMaxY = Math.max(...colHeights);
+        // Top mini strip: #rank + area (left) and distance (right)
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(x + 1, y + 1, COL_W - 2, 26);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 27);
+        ctx.lineTo(x + COL_W, y + 27);
+        ctx.stroke();
 
-        if (currentPage.length > 0 && currentMaxY + rowMaxH > MAX_BODY_H) {
-          pages.push(currentPage);
-          currentPage = [];
-          colHeights = [0, 0, 0];
-          continue;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#334155";
+        ctx.font = `800 12.5px ${FONT}`;
+        ctx.fillText(`#${item.rank} · ${item.areaLabel}`, x + 10, y + 18);
+
+        if (item.distanceLabel) {
+          ctx.textAlign = "right";
+          ctx.fillStyle = "#b91c1c";
+          ctx.font = `900 13px ${FONT}`;
+          ctx.fillText(item.distanceLabel, x + COL_W - 10, y + 18);
         }
 
-        row.forEach((item, colIdx) => {
-          currentPage.push(item);
-          colHeights[colIdx] = currentMaxY + rowMaxH + ROW_GAP;
+        // Pharmacy Name (Red, Left aligned above address/QR split)
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#c8102e";
+        ctx.font = `900 18px ${FONT}`;
+        const nameLines = wrapCanvasLines(ctx, item.name, COL_W - 20, 1);
+        ctx.fillText(nameLines[0] || item.name, x + 10, y + 50);
+
+        // Middle Split: Address & Landmark (Left) + Small Google Maps QR Code (Right)
+        const qrSize = 98;
+        const qrX = x + COL_W - qrSize - 10;
+        const qrY = y + 58;
+        const addrMaxW = COL_W - qrSize - 28;
+
+        ctx.fillStyle = "#111827";
+        ctx.font = `700 13.5px ${FONT}`;
+        const addrLines = wrapCanvasLines(ctx, item.cleanAddress, addrMaxW, 4);
+        let textY = y + 72;
+        addrLines.forEach((line) => {
+          ctx.fillText(line, x + 10, textY);
+          textY += 17.5;
         });
-        i += row.length;
+
+        if (item.landmarkText && textY < y + ROW_H - 42) {
+          ctx.fillStyle = "#475569";
+          ctx.font = `600 12px ${FONT}`;
+          const maxLmLines = textY < y + ROW_H - 58 ? 2 : 1;
+          const lmLines = wrapCanvasLines(ctx, `(${item.landmarkText})`, addrMaxW, maxLmLines);
+          lmLines.forEach((line) => {
+            ctx.fillText(line, x + 10, textY);
+            textY += 15.5;
+          });
+        }
+
+        // Draw Small Maps QR next to address
+        const cardQr = qrImgLookup.get(item.key);
+        if (cardQr) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(qrX - 2, qrY - 2, qrSize + 4, qrSize + 4);
+          ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(qrX - 2, qrY - 2, qrSize + 4, qrSize + 4);
+          ctx.drawImage(cardQr, qrX, qrY, qrSize, qrSize);
+
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#1e3a8a";
+          ctx.font = `800 10.5px ${FONT}`;
+          ctx.fillText("Harita QR", qrX + qrSize / 2, qrY + qrSize + 13);
+        }
+
+        // Bottom Full Phone Bar
+        const phoneBarY = y + ROW_H - 30;
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, phoneBarY);
+        ctx.lineTo(x + COL_W - 8, phoneBarY);
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#0f172a";
+        ctx.font = `900 15.5px ${FONT}`;
+        ctx.fillText(`Tel: ${item.phoneText}`, x + 10, y + ROW_H - 10);
+      });
+
+      // Slot #27 (bottom-right cell when <= 26 items): Portal Brand & Live Map QR Card
+      if (posterItems.length <= 26) {
+        const slotIdx = 26;
+        const row = Math.floor(slotIdx / COLS);
+        const col = slotIdx % COLS;
+        const x = PAD_X + col * (COL_W + COL_GAP);
+        const y = BODY_TOP + row * (ROW_H + ROW_GAP);
+
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(x, y, COL_W, ROW_H);
+
+        // Red vertical brand bar inside dark tile
+        ctx.fillStyle = "#d71920";
+        ctx.fillRect(x, y, COL_W, 8);
+
+        if (portalQrImg) {
+          const pQrSize = 118;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(x + 16, y + (ROW_H - pQrSize) / 2, pQrSize + 8, pQrSize + 8);
+          ctx.drawImage(portalQrImg, x + 20, y + (ROW_H - pQrSize) / 2 + 4, pQrSize, pQrSize);
+        }
+
+        const copyX = x + 154;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#f87171";
+        ctx.font = `900 13px ${FONT}`;
+        ctx.fillText("7/24 CANLI HARİTA & GPS", copyX, y + 60);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `900 24px ${FONT}`;
+        ctx.fillText("NÖBETÇİ ECZANEM", copyX, y + 96);
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = `700 14px ${FONT}`;
+        ctx.fillText("Kameranızla QR okutun,", copyX, y + 128);
+        ctx.fillText("en yakın eczaneye tek tıkla", copyX, y + 148);
+        ctx.fillText("yol tarifi alın.", copyX, y + 168);
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = `900 16px ${FONT}`;
+        ctx.fillText("nobetcieczane.life", copyX, y + 200);
       }
-      if (currentPage.length > 0) pages.push(currentPage);
+
+      // Slim Footer Strip
+      const footerY = H - FOOTER_H;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(PAD_X, footerY);
+      ctx.lineTo(W - PAD_X, footerY);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#475569";
+      ctx.font = `700 13px ${FONT}`;
+      ctx.fillText(
+        "Her eczane kartındaki QR kodunu telefon kameranızla okutarak Google Haritalar yol tarifini anında açabilirsiniz.",
+        PAD_X,
+        footerY + 38
+      );
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#d71920";
+      ctx.font = `900 16px ${FONT}`;
+      ctx.fillText("nobetcieczane.life · 112 ACİL", W - PAD_X, footerY + 38);
 
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const imgData = canvas.toDataURL("image/jpeg", 0.94);
+      pdf.addImage(imgData, "JPEG", 0, 0, 210, 297);
 
-      pages.forEach((pageCards, pageIdx) => {
-        if (pageIdx > 0) pdf.addPage();
-        const canvas = document.createElement("canvas");
-        canvas.width = W;
-        canvas.height = H;
-        const ctx = canvas.getContext("2d")!;
-
-        // White paper background
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, W, H);
-
-        // Outer subtle red top trim
-        ctx.fillStyle = "#d71920";
-        ctx.fillRect(0, 0, W, 10);
-
-        // Header Left: Site link
-        ctx.fillStyle = "#111827";
-        ctx.font = `800 20px ${FONT}`;
-        ctx.fillText("nobetcieczane.life", PAD_X, 64);
-        ctx.fillStyle = "#4b5563";
-        ctx.font = `600 15px ${FONT}`;
-        ctx.fillText("81 İl Canlı Nöbetçi Eczane Rehberi", PAD_X, 90);
-
-        // Header Right: Date & Duty Hours
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#111827";
-        ctx.font = `800 16px ${FONT}`;
-        ctx.fillText(`BAŞLANGIÇ: ${startText}`, W - PAD_X, 62);
-        ctx.fillText(`BİTİŞ: ${endText}`, W - PAD_X, 90);
-
-        // Header Center Title
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#003399";
-        ctx.font = `900 32px ${FONT}`;
-        ctx.fillText(areaHeaderTitle, W / 2, 134);
-
-        ctx.fillStyle = "#b91c1c";
-        ctx.font = `800 18px ${FONT}`;
-        const subLine =
-          sortMode === "nearest"
-            ? `KONUMA GÖRE EN YAKINDAN UZAĞA SIRALI LİSTE · SAYFA ${pageIdx + 1}/${pages.length}`
-            : `İLÇELERE GÖRE NÖBETÇİ ECZANE LİSTESİ · SAYFA ${pageIdx + 1}/${pages.length}`;
-        ctx.fillText(subLine, W / 2, 166);
-
-        // Divider hairline
-        ctx.textAlign = "left";
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(PAD_X, HEADER_H);
-        ctx.lineTo(W - PAD_X, HEADER_H);
-        ctx.stroke();
-
-        // Draw Cards row by row (aligned uniform rows)
-        let cursorY = BODY_TOP;
-        for (let r = 0; r < pageCards.length; r += COLS) {
-          const rowItems = pageCards.slice(r, r + COLS);
-          const rowH = Math.max(...rowItems.map((it) => it.height));
-
-          rowItems.forEach((item, colIdx) => {
-            const x = PAD_X + colIdx * (COL_W + COL_GAP);
-            const y = cursorY;
-
-            // Card box
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(x, y, COL_W, rowH);
-            ctx.strokeStyle = "#94a3b8";
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(x, y, COL_W, rowH);
-
-            // Top district bar in district-grouped PDF mode
-            let textY = y + 30;
-            const textX = x + 14;
-            const centerColX = x + COL_W / 2;
-
-            if (sortMode === "district") {
-              ctx.fillStyle = "#64748b";
-              ctx.fillRect(x, y, COL_W, 24);
-              ctx.fillStyle = "#ffffff";
-              ctx.font = `900 13px ${FONT}`;
-              ctx.textAlign = "center";
-              ctx.fillText(item.card.districtName, centerColX, y + 17);
-              textY = y + 48;
-            }
-
-            // Distance badge top-right inside box (in nearest mode)
-            if (sortMode === "nearest" && item.card.distanceLabel) {
-              ctx.fillStyle = "#fef2f2";
-              ctx.fillRect(x + COL_W - 86, y + 6, 80, 24);
-              ctx.strokeStyle = "#fecaca";
-              ctx.lineWidth = 1;
-              ctx.strokeRect(x + COL_W - 86, y + 6, 80, 24);
-              ctx.fillStyle = "#b91c1c";
-              ctx.font = `800 14px ${FONT}`;
-              ctx.textAlign = "center";
-              ctx.fillText(item.card.distanceLabel, x + COL_W - 46, y + 23);
-            }
-
-            // Pharmacy Name (Red, Centered)
-            ctx.textAlign = "center";
-            ctx.fillStyle = "#c8102e";
-            ctx.font = `900 21px ${FONT}`;
-            item.titleLines.forEach((line) => {
-              ctx.fillText(
-                line,
-                sortMode === "nearest" && item.card.distanceLabel
-                  ? textX + (COL_W - 96) / 2
-                  : centerColX,
-                textY
-              );
-              textY += 26;
-            });
-
-            if (sortMode === "nearest") {
-              ctx.fillStyle = "#475569";
-              ctx.font = `700 14px ${FONT}`;
-              ctx.fillText(item.card.districtName, centerColX, textY);
-              textY += 20;
-            } else {
-              textY += 4;
-            }
-
-            // Address lines
-            ctx.fillStyle = "#111827";
-            ctx.font = `600 15px ${FONT}`;
-            item.addrLines.forEach((line) => {
-              ctx.fillText(line, centerColX, textY);
-              textY += 21;
-            });
-
-            // Landmark description
-            if (item.lmLines.length > 0) {
-              textY += 2;
-              ctx.fillStyle = "#334155";
-              ctx.font = `600 14px ${FONT}`;
-              item.lmLines.forEach((line) => {
-                ctx.fillText(line, centerColX, textY);
-                textY += 19;
-              });
-            }
-
-            // Full Phone Number at bottom of card (bold, completely unclipped)
-            ctx.fillStyle = "#0f172a";
-            ctx.font = `900 18px ${FONT}`;
-            ctx.fillText(`Tel: ${item.card.phone}`, centerColX, y + rowH - 16);
-          });
-
-          cursorY += rowH + ROW_GAP;
-        }
-
-        // Footer Divider
-        const footerY = H - FOOTER_H;
-        ctx.textAlign = "left";
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(PAD_X, footerY);
-        ctx.lineTo(W - PAD_X, footerY);
-        ctx.stroke();
-
-        // QR Code Left
-        if (qrImg) {
-          ctx.drawImage(qrImg, PAD_X, footerY + 20, 125, 125);
-        }
-        ctx.fillStyle = "#334155";
-        ctx.font = `700 13px ${FONT}`;
-        ctx.fillText("Canlı harita için QR okutun", PAD_X, footerY + 162);
-
-        // Center Banner
-        ctx.fillStyle = "#1e3a8a";
-        ctx.fillRect(W / 2 - 235, footerY + 38, 470, 88);
-        ctx.fillStyle = "#ffffff";
-        ctx.textAlign = "center";
-        ctx.font = `900 22px ${FONT}`;
-        ctx.fillText("NÖBETÇİ ECZANE BULMANIN", W / 2, footerY + 76);
-        ctx.font = `900 26px ${FONT}`;
-        ctx.fillText("EN KOLAY YOLU", W / 2, footerY + 110);
-
-        // Right Brand Mark
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#d71920";
-        ctx.font = `900 34px ${FONT}`;
-        ctx.fillText("NÖBETÇİ ECZANEM", W - PAD_X, footerY + 78);
-        ctx.fillStyle = "#111827";
-        ctx.font = `800 22px ${FONT}`;
-        ctx.fillText("https://nobetcieczane.life", W - PAD_X, footerY + 114);
-
-        const imgData = canvas.toDataURL("image/jpeg", 0.94);
-        pdf.addImage(imgData, "JPEG", 0, 0, 210, 297);
-      });
-
-      const fileSlug = `${toTurkishSlug(city)}${
-        district && district !== "Tümü" ? `-${toTurkishSlug(district)}` : ""
-      }-nobetci-eczaneler.pdf`;
+      const fileSlug = `${toTurkishSlug(anchorCoords.label)}-en-yakin-26-nobetci-eczane.pdf`;
       pdf.save(fileSlug);
-      toast.success("PDF vitrin çıktısı başarıyla indirildi!");
+      toast.success("En yakın 26 nöbetçi eczane PDF vitrin çıktısı indirildi!");
     } catch (err: any) {
       toast.error(err?.message || "PDF oluşturulurken bir hata oluştu.");
     } finally {
@@ -536,18 +552,18 @@ export function PrintableDutyPosterModal({
       className="fixed inset-0 z-50 bg-slate-950/75 flex items-start justify-center p-2 sm:p-5 overflow-y-auto printable-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Nöbetçi Eczane PDF ve Vitrin Çıktısı"
+      aria-label="Nöbetçi Eczane A4 Vitrin Çıktısı & PDF"
     >
-      <div className="w-full max-w-5xl bg-slate-100 rounded-2xl shadow-2xl border border-slate-300 overflow-hidden my-auto printable-modal-shell">
+      <div className="w-full max-w-6xl bg-slate-100 rounded-2xl shadow-2xl border border-slate-300 overflow-hidden my-auto printable-modal-shell">
         {/* Control Bar (Hidden when printing) */}
         <div className="no-print bg-slate-900 text-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-black flex items-center gap-2">
               <Printer size={18} className="text-red-400" />
-              <span>Nöbetçi Eczane A4 Vitrin Çıktısı &amp; PDF</span>
+              <span>Nöbetçi Eczane A4 Vitrin Çıktısı &amp; PDF (En Yakın 26 Eczane)</span>
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Eczane camı, otel resepsiyonu veya evde kullanım için konumdan en yakından uzağa ya da ilçe gruplu PDF çıktısı alın.
+              Şehir ve ilçe sınırı olmaksızın konumdan en yakından uzağa 26 nöbetçi eczane — her adresin yanında Google Haritalar QR kodu ile.
             </p>
           </div>
           <button
@@ -560,62 +576,34 @@ export function PrintableDutyPosterModal({
           </button>
         </div>
 
-        {/* Options & Actions Bar */}
+        {/* Action Bar */}
         <div className="no-print bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSortMode("nearest")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
-                  sortMode === "nearest"
-                    ? "bg-red-600 text-white shadow-xs"
-                    : "text-slate-700 hover:text-slate-950"
-                }`}
-              >
-                <MapPin size={13} />
-                <span>En Yakından Uzağa</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortMode("district")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
-                  sortMode === "district"
-                    ? "bg-red-600 text-white shadow-xs"
-                    : "text-slate-700 hover:text-slate-950"
-                }`}
-              >
-                <SortAsc size={13} />
-                <span>İlçelere Göre Gruplu</span>
-              </button>
-            </div>
-
-            <select
-              value={maxItems}
-              onChange={(e) => setMaxItems(Number(e.target.value))}
-              aria-label="Eczane sayısı limiti"
-              className="!w-auto !min-h-9 !py-1.5 !px-3 !pr-8 text-xs font-extrabold rounded-xl border border-slate-300 bg-white text-slate-800 cursor-pointer"
-            >
-              <option value={0}>Tümü ({pharmacies.length} Eczane)</option>
-              {pharmacies.length > 9 && <option value={9}>En Yakın 9 Eczane</option>}
-              {pharmacies.length > 18 && <option value={18}>En Yakın 18 Eczane (1 Sayfa A4)</option>}
-            </select>
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+            <MapPin size={15} className="text-red-600 shrink-0" />
+            <span>
+              Merkez Konum: <strong className="text-slate-950">{anchorCoords.label}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Listelenen: <strong className="text-red-700">{posterItems.length} / 26 Eczane</strong>
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={exportingPdf}
+              disabled={exportingPdf || loadingNearest || posterItems.length === 0}
               className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all"
             >
               {exportingPdf ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
-              <span>{exportingPdf ? "PDF Hazırlanıyor..." : "PDF İndir (.pdf)"}</span>
+              <span>{exportingPdf ? "PDF Hazırlanıyor..." : "Tek Sayfa A4 PDF İndir"}</span>
             </button>
             <button
               type="button"
+              disabled={loadingNearest || posterItems.length === 0}
               onClick={() => window.print()}
-              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all"
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all"
             >
               <Printer size={15} />
               <span>Yazdır (A4)</span>
@@ -624,157 +612,155 @@ export function PrintableDutyPosterModal({
         </div>
 
         {/* Printable A4 Sheet Preview */}
-        <div className="p-3 sm:p-6 overflow-x-auto">
-          <div
-            id="printable-duty-poster-sheet"
-            className="bg-white mx-auto shadow-md border border-slate-300 p-5 sm:p-7 text-slate-900"
-            style={{ maxWidth: "980px" }}
-          >
-            {/* Poster Top Accent */}
-            <div className="h-1.5 w-full bg-red-600 mb-4 rounded-xs" />
-
-            {/* Poster Header (mirrors official pharmacy board poster structure) */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-300 pb-4 mb-5">
-              <div className="text-left">
-                <p className="text-xs font-black text-slate-900">nobetcieczane.life</p>
-                <p className="text-[11px] font-semibold text-slate-500">
-                  81 İl Canlı Nöbetçi Eczane Rehberi
-                </p>
-              </div>
-
-              <div className="text-center flex-1">
-                <h3 className="text-lg sm:text-xl font-black text-blue-900 tracking-tight leading-snug">
-                  {areaHeaderTitle}
-                </h3>
-                <p className="text-[11px] font-extrabold text-red-700 mt-0.5">
-                  {sortMode === "nearest"
-                    ? "KONUMA GÖRE EN YAKINDAN UZAĞA SIRALI LİSTE"
-                    : "İLÇELERE GÖRE GRUPLANMIŞ NÖBETÇİ ECZANE LİSTESİ"}
-                </p>
-              </div>
-
-              <div className="text-left sm:text-right text-[10px] font-extrabold text-slate-800 space-y-0.5 shrink-0">
-                <p>BAŞLANGIÇ: {startText}</p>
-                <p>BİTİŞ: {endText}</p>
-              </div>
+        <div className="p-3 sm:p-5 overflow-x-auto">
+          {loadingNearest ? (
+            <div className="bg-white rounded-xl border border-slate-300 p-16 text-center space-y-3">
+              <Loader2 size={36} className="animate-spin text-red-600 mx-auto" />
+              <p className="text-sm font-black text-slate-900">
+                Konumdan en yakın 26 nöbetçi eczane ve Harita QR kodları hazırlanıyor...
+              </p>
+              <p className="text-xs text-slate-500">
+                Şehir ve ilçe sınırlarına bakılmaksızın en yakın açık eczaneler sıralanıyor.
+              </p>
             </div>
+          ) : (
+            <div
+              id="printable-duty-poster-sheet"
+              className="bg-white mx-auto shadow-md border border-slate-300 p-4 sm:p-6 text-slate-900"
+              style={{ maxWidth: "1060px" }}
+            >
+              {/* Poster Top Accent */}
+              <div className="h-1.5 w-full bg-red-600 mb-3 rounded-xs" />
 
-            {/* Poster Body */}
-            {sortMode === "district" ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-                {districtGroups.map(([distName, items]) => (
-                  <div key={distName} className="space-y-2.5">
-                    <div className="bg-slate-500 text-white text-center font-black text-xs py-1.5 px-2 tracking-wider uppercase">
-                      {distName}
+              {/* Poster Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-slate-300 pb-3 mb-4">
+                <div className="text-left">
+                  <p className="text-xs font-black text-slate-900">nobetcieczane.life</p>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    81 İl Canlı Nöbetçi Eczane Rehberi
+                  </p>
+                </div>
+
+                <div className="text-center flex-1">
+                  <h3 className="text-base sm:text-lg font-black text-blue-900 tracking-tight leading-snug">
+                    {areaHeaderTitle}
+                  </h3>
+                  <p className="text-[10px] sm:text-[11px] font-extrabold text-red-700 mt-0.5">
+                    İL VE İLÇE SINIRI OLMAKSIZIN KONUMDAN EN YAKINDAN UZAĞA SIRALI · HER ADRESİN YANINDA HARİTA QR KODU
+                  </p>
+                </div>
+
+                <div className="text-left sm:text-right text-[10px] font-extrabold text-slate-800 space-y-0.5 shrink-0">
+                  <p>BAŞLANGIÇ: {startText}</p>
+                  <p>BİTİŞ: {endText}</p>
+                </div>
+              </div>
+
+              {/* 26 Nearest Pharmacies Grid (3 columns x 9 rows + Brand QR Tile) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {posterItems.map((item) => (
+                  <div
+                    key={item.key}
+                    className="border border-slate-400 bg-white flex flex-col justify-between break-inside-avoid"
+                  >
+                    {/* Card Top Strip */}
+                    <div className="bg-slate-50 border-b border-slate-200 px-2.5 py-1 flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-black text-slate-700 truncate">
+                        #{item.rank} · {item.areaLabel}
+                      </span>
+                      {item.distanceLabel && (
+                        <span className="text-[10px] font-black text-red-700 shrink-0 tabular-nums">
+                          {item.distanceLabel}
+                        </span>
+                      )}
                     </div>
-                    {items.map((item, idx) => (
-                      <div
-                        key={item.raw.id || item.raw.name + idx}
-                        className="border border-slate-400 p-2.5 text-center space-y-1 bg-white break-inside-avoid"
-                      >
-                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                          <h4 className="text-sm font-black text-red-700 leading-tight">
-                            {item.raw.name.toLocaleUpperCase("tr-TR")}
-                          </h4>
-                          {item.distanceKm !== undefined && (
-                            <span className="text-[10px] font-black text-red-800 bg-red-50 border border-red-200 px-1.5 py-0.2">
-                              {formatDistance(item.distanceKm)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-bold text-slate-900 leading-snug">
+
+                    {/* Card Middle: Name + Address/Landmark (left) & Small Maps QR (right) */}
+                    <div className="p-2.5 flex items-start justify-between gap-2 flex-1">
+                      <div className="min-w-0 flex-1 text-left space-y-1">
+                        <h4 className="text-xs sm:text-[13px] font-black text-red-700 leading-tight">
+                          {item.name}
+                        </h4>
+                        <p className="text-[10.5px] font-bold text-slate-900 leading-snug break-words">
                           {item.cleanAddress}
                         </p>
                         {item.landmarkText && (
-                          <p className="text-[10px] font-semibold text-slate-700 leading-snug">
+                          <p className="text-[9.5px] font-semibold text-slate-600 leading-snug break-words">
                             ({item.landmarkText})
                           </p>
                         )}
-                        <p className="text-xs font-black text-slate-950 pt-0.5 tabular-nums">
-                          Tel: {item.phoneText}
-                        </p>
                       </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {enrichedPharmacies.map((item, idx) => (
-                  <div
-                    key={item.raw.id || item.raw.name + idx}
-                    className="border border-slate-400 p-3 text-center flex flex-col justify-between bg-white break-inside-avoid"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1 mb-1">
-                        <span className="text-[11px] font-black text-slate-700">
-                          #{idx + 1} · {item.districtName}
-                        </span>
-                        {item.distanceKm !== undefined && (
-                          <span className="text-[10px] font-black text-red-700">
-                            {formatDistance(item.distanceKm)}
+
+                      {pharmacyQrMap[item.key] && (
+                        <a
+                          href={item.mapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={`${item.name} Google Haritalar QR`}
+                          className="shrink-0 flex flex-col items-center gap-0.5"
+                        >
+                          <img
+                            src={pharmacyQrMap[item.key]}
+                            alt={`${item.name} Harita QR`}
+                            width={62}
+                            height={62}
+                            className="w-[62px] h-[62px] border border-slate-300 p-0.5 bg-white"
+                          />
+                          <span className="text-[8.5px] font-extrabold text-blue-900 leading-none">
+                            Harita QR
                           </span>
-                        )}
-                      </div>
-                      <h4 className="text-sm font-black text-red-700 leading-snug">
-                        {item.raw.name.toLocaleUpperCase("tr-TR")}
-                      </h4>
-                      <p className="text-[11px] font-bold text-slate-900 leading-snug">
-                        {item.cleanAddress}
-                      </p>
-                      {item.landmarkText && (
-                        <p className="text-[10px] font-semibold text-slate-700 leading-snug">
-                          ({item.landmarkText})
-                        </p>
+                        </a>
                       )}
                     </div>
-                    <p className="text-xs font-black text-slate-950 pt-2 mt-2 border-t border-slate-200 tabular-nums">
-                      Tel: {item.phoneText}
-                    </p>
+
+                    {/* Card Bottom: Full Unclipped Phone */}
+                    <div className="px-2.5 py-1.5 border-t border-slate-200 text-left">
+                      <p className="text-[11px] font-black text-slate-950 tabular-nums leading-tight">
+                        Tel: {item.phoneText}
+                      </p>
+                    </div>
                   </div>
                 ))}
-              </div>
-            )}
 
-            {/* Poster Bottom Strip (QR Code + Slogan + Brand) */}
-            <div className="mt-6 pt-4 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt="Canlı harita QR kodu"
-                    width={76}
-                    height={76}
-                    className="w-19 h-19 border border-slate-300 p-1 bg-white"
-                  />
-                )}
-                <div className="text-left text-[11px] text-slate-700 font-bold leading-snug">
-                  <p className="text-slate-950 font-black">Canlı Haritada Gör</p>
-                  <p>Kameranızla QR okutarak</p>
-                  <p>en yakın eczaneye yol tarifi alın.</p>
-                </div>
-              </div>
-
-              <div className="bg-blue-900 text-white px-5 py-2.5 text-center shadow-xs">
-                <p className="text-[11px] font-black tracking-wide">NÖBETÇİ ECZANE BULMANIN</p>
-                <p className="text-sm font-black tracking-wider">EN KOLAY YOLU</p>
-              </div>
-
-              <div className="text-center sm:text-right">
-                <div className="inline-flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-red-600 text-white font-black text-lg flex items-center justify-center">
-                    E
-                  </span>
-                  <div className="text-left leading-none">
-                    <p className="text-base font-black text-red-600">NÖBETÇİ ECZANEM</p>
-                    <p className="text-xs font-extrabold text-slate-900 mt-0.5">
-                      nobetcieczane.life
-                    </p>
+                {/* 27th Cell: Portal Brand & Live Map QR */}
+                {posterItems.length <= 26 && (
+                  <div className="bg-slate-900 text-white border border-slate-900 p-3 flex items-center gap-3 break-inside-avoid">
+                    {portalQrDataUrl && (
+                      <img
+                        src={portalQrDataUrl}
+                        alt="Nöbetçi Eczanem Canlı Harita QR"
+                        width={76}
+                        height={76}
+                        className="w-19 h-19 bg-white p-1 shrink-0"
+                      />
+                    )}
+                    <div className="text-left space-y-1 min-w-0">
+                      <p className="text-[9.5px] font-black uppercase tracking-wider text-red-400">
+                        7/24 CANLI HARİTA &amp; GPS
+                      </p>
+                      <p className="text-sm font-black text-white leading-tight">
+                        NÖBETÇİ ECZANEM
+                      </p>
+                      <p className="text-[10px] text-slate-300 leading-snug">
+                        QR okutarak canlı haritada en yakın açık eczaneye yol tarifi alın.
+                      </p>
+                      <p className="text-[11px] font-black text-sky-400">nobetcieczane.life</p>
+                    </div>
                   </div>
-                </div>
+                )}
+              </div>
+
+              {/* Footer Line */}
+              <div className="mt-4 pt-2.5 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] font-bold text-slate-600">
+                <span>
+                  Her eczane kartındaki Harita QR kodunu telefon kameranızla okutarak Google Haritalar yol tarifini anında başlatabilirsiniz.
+                </span>
+                <span className="font-black text-red-700 shrink-0">
+                  nobetcieczane.life · 112 ACİL
+                </span>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

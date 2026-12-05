@@ -16,9 +16,6 @@ import {
   Share2,
   Maximize2,
   Minimize2,
-  ShieldCheck,
-  ArrowRight,
-  AlertTriangle,
 } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -28,7 +25,9 @@ import {
   FacilityType,
   FACILITY_TYPE_LABELS,
   getFacilitiesByCity,
+  getNearestVerifiedFacilities,
 } from "@/lib/healthFacilityData";
+import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { getNearbyHospitals } from "@/lib/nearbyHospitals";
 import { getLocalCities, getLocalDistricts } from "@/lib/pharmacyService";
 import {
@@ -279,6 +278,8 @@ export default function NearestHospitals() {
     getLocalDistricts(initialArea.city)
   );
   const [selectedDistrict, setSelectedDistrict] = useState(initialArea.district);
+  const [isManualAreaFilter, setIsManualAreaFilter] = useState(false);
+  const manualFilterRef = useRef(false);
   const [selectedType, setSelectedType] = useState<FacilityType | "all">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(
@@ -292,21 +293,25 @@ export default function NearestHospitals() {
 
   // Dynamic SEO Title
   useEffect(() => {
-    const areaText =
-      selectedDistrict && selectedDistrict !== "Tümü"
-        ? `${selectedDistrict}, ${selectedCity}`
-        : selectedCity;
-    document.title = `${areaText} En Yakın Hastane, 7/24 Acil Servis ve Sağlık Ocağı (ASM) | Nöbetçi Eczanem`;
-  }, [selectedCity, selectedDistrict]);
+    const areaText = !isManualAreaFilter
+      ? "Konumunuza En Yakın"
+      : selectedDistrict && selectedDistrict !== "Tümü"
+      ? `${selectedDistrict}, ${selectedCity}`
+      : selectedCity;
+    document.title = `${areaText} Hastane, 7/24 Acil Servis ve ASM | Nöbetçi Eczanem`;
+  }, [selectedCity, selectedDistrict, isManualAreaFilter]);
 
-  // Dynamic Center location: only use userLocation if user is inside/near selectedCity
+  // Center location: boundary-free GPS by default, or selected city/district when manually filtered
   const effectiveReferenceLocation = useMemo(() => {
+    if (!isManualAreaFilter && userLocation) {
+      return userLocation;
+    }
     if (userLocation && isUserInSelectedCity(userLocation, selectedCity)) {
       return userLocation;
     }
     const coords = getDistrictCoordinates(selectedCity, selectedDistrict);
     return { latitude: coords.lat, longitude: coords.lng };
-  }, [userLocation, selectedCity, selectedDistrict]);
+  }, [userLocation, selectedCity, selectedDistrict, isManualAreaFilter]);
 
   // Auto GPS on mount without requiring button click
   useEffect(() => {
@@ -314,14 +319,15 @@ export default function NearestHospitals() {
     requestGlobalLocation().then((loc) => {
       if (!mounted || !loc) return;
       setUserLocation(loc);
-      const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
-        loc.latitude,
-        loc.longitude
-      );
-      setSelectedCity(detectedCity);
-      const dists = getLocalDistricts(detectedCity);
-      setDistrictList(dists);
-      setSelectedDistrict(detectedDistrict);
+      if (!manualFilterRef.current) {
+        const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
+          loc.latitude,
+          loc.longitude
+        );
+        setSelectedCity(detectedCity);
+        setDistrictList(getLocalDistricts(detectedCity));
+        setSelectedDistrict(detectedDistrict);
+      }
     });
     return () => {
       mounted = false;
@@ -336,8 +342,8 @@ export default function NearestHospitals() {
       effectiveReferenceLocation.latitude,
       effectiveReferenceLocation.longitude,
       controller.signal,
-      selectedCity,
-      selectedDistrict
+      isManualAreaFilter ? selectedCity : undefined,
+      isManualAreaFilter ? selectedDistrict : undefined
     )
       .then((liveList) => {
         if (!controller.signal.aborted) {
@@ -352,9 +358,17 @@ export default function NearestHospitals() {
         }
       });
     return () => controller.abort();
-  }, [effectiveReferenceLocation.latitude, effectiveReferenceLocation.longitude, selectedCity, selectedDistrict]);
+  }, [
+    effectiveReferenceLocation.latitude,
+    effectiveReferenceLocation.longitude,
+    selectedCity,
+    selectedDistrict,
+    isManualAreaFilter,
+  ]);
 
   const handleCityChange = (newCity: string) => {
+    manualFilterRef.current = true;
+    setIsManualAreaFilter(true);
     setSelectedCity(newCity);
     const dists = getLocalDistricts(newCity);
     setDistrictList(dists);
@@ -362,7 +376,24 @@ export default function NearestHospitals() {
     setSelectedFacilityIdx(0);
   };
 
+  const resetToNearestMode = () => {
+    manualFilterRef.current = false;
+    setIsManualAreaFilter(false);
+    setSelectedFacilityIdx(0);
+    if (userLocation) {
+      const { city: detectedCity, district: detectedDistrict } = findNearestCityAndDistrict(
+        userLocation.latitude,
+        userLocation.longitude
+      );
+      setSelectedCity(detectedCity);
+      setDistrictList(getLocalDistricts(detectedCity));
+      setSelectedDistrict(detectedDistrict);
+    }
+  };
+
   const findNearby = () => {
+    manualFilterRef.current = false;
+    setIsManualAreaFilter(false);
     if (!navigator.geolocation) return;
 
     setLoading(true);
@@ -376,8 +407,7 @@ export default function NearestHospitals() {
           loc.longitude
         );
         setSelectedCity(detectedCity);
-        const dists = getLocalDistricts(detectedCity);
-        setDistrictList(dists);
+        setDistrictList(getLocalDistricts(detectedCity));
         setSelectedDistrict(detectedDistrict);
         setSelectedFacilityIdx(0);
         setLoading(false);
@@ -389,14 +419,16 @@ export default function NearestHospitals() {
     );
   };
 
-  // Merge verified facilities with live OSM facilities (deduplicated & sorted by distance)
+  // Merge verified facilities with live OSM facilities (boundary-free nearest-first unless manually filtered)
   const facilities = useMemo(() => {
-    const baseList = getFacilitiesByCity(
-      selectedCity,
-      selectedDistrict,
-      selectedType,
-      effectiveReferenceLocation
-    );
+    const baseList = isManualAreaFilter
+      ? getFacilitiesByCity(selectedCity, selectedDistrict, selectedType, effectiveReferenceLocation)
+      : getNearestVerifiedFacilities(
+          effectiveReferenceLocation.latitude,
+          effectiveReferenceLocation.longitude,
+          selectedType,
+          60
+        );
 
     const seenNames = new Set(baseList.map((f) => f.name.toLocaleLowerCase("tr-TR")));
     const merged = [...baseList];
@@ -409,17 +441,22 @@ export default function NearestHospitals() {
         osmFac.location.latitude,
         osmFac.location.longitude
       );
-      const maxRadiusKm = selectedDistrict !== "Tümü" ? 18 : 30;
+      const maxRadiusKm = isManualAreaFilter ? (selectedDistrict !== "Tümü" ? 18 : 30) : 35;
       if (dist > maxRadiusKm) return;
 
       const normName = osmFac.name.toLocaleLowerCase("tr-TR");
       if (!seenNames.has(normName)) {
         seenNames.add(normName);
+        const geoArea =
+          !osmFac.city || !osmFac.district
+            ? findNearestCityAndDistrict(osmFac.location.latitude, osmFac.location.longitude)
+            : null;
         merged.push({
           ...osmFac,
-          city: osmFac.city || selectedCity,
+          city: osmFac.city || geoArea?.city || selectedCity,
           district:
-            osmFac.district || (selectedDistrict !== "Tümü" ? selectedDistrict : selectedCity),
+            osmFac.district ||
+            (geoArea && geoArea.district !== "Tümü" ? geoArea.district : selectedCity),
           distance: Number(dist.toFixed(2)),
         });
       }
@@ -427,19 +464,29 @@ export default function NearestHospitals() {
 
     merged.sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999));
     return merged;
-  }, [selectedCity, selectedDistrict, selectedType, effectiveReferenceLocation, osmFacilities]);
+  }, [
+    selectedCity,
+    selectedDistrict,
+    selectedType,
+    effectiveReferenceLocation,
+    osmFacilities,
+    isManualAreaFilter,
+  ]);
 
   const filteredFacilities = useMemo(() => {
-    if (!searchTerm.trim()) return facilities;
+    if (!searchTerm.trim()) {
+      return isManualAreaFilter ? facilities : facilities.slice(0, 20);
+    }
     const q = searchTerm.toLocaleLowerCase("tr-TR");
     return facilities.filter(
       (f) =>
         f.name.toLocaleLowerCase("tr-TR").includes(q) ||
         f.address.toLocaleLowerCase("tr-TR").includes(q) ||
         f.district.toLocaleLowerCase("tr-TR").includes(q) ||
+        f.city.toLocaleLowerCase("tr-TR").includes(q) ||
         f.services.some((s) => s.toLocaleLowerCase("tr-TR").includes(q))
     );
-  }, [facilities, searchTerm]);
+  }, [facilities, searchTerm, isManualAreaFilter]);
 
   const shareFacility = (fac: HealthFacility) => {
     const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${fac.location.latitude},${fac.location.longitude}`;
@@ -614,6 +661,8 @@ export default function NearestHospitals() {
                 <select
                   value={selectedDistrict}
                   onChange={(e) => {
+                    manualFilterRef.current = true;
+                    setIsManualAreaFilter(true);
                     setSelectedDistrict(e.target.value);
                     setSelectedFacilityIdx(0);
                   }}
@@ -669,18 +718,39 @@ export default function NearestHospitals() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100 text-xs text-slate-600 font-medium">
               <span>
-                <strong>{selectedCity}</strong>{" "}
-                {selectedDistrict !== "Tümü" ? `· ${selectedDistrict}` : "· Tüm İlçeler"} için{" "}
-                <strong>{filteredFacilities.length}</strong> sağlık kuruluşu sıralandı.
+                {!isManualAreaFilter ? (
+                  <>
+                    Konumunuza en yakın <strong>{filteredFacilities.length}</strong> sağlık
+                    kuruluşu (il/ilçe sınırı olmadan)
+                  </>
+                ) : (
+                  <>
+                    <strong>{selectedCity}</strong>{" "}
+                    {selectedDistrict !== "Tümü" ? `· ${selectedDistrict}` : "· Tüm İlçeler"}:{" "}
+                    <strong>{filteredFacilities.length}</strong> sağlık kuruluşu
+                  </>
+                )}
               </span>
-              <span className="text-emerald-700 font-bold flex items-center gap-1">
-                <CheckCircle2 size={14} />
-                {userIsInCity
-                  ? "Canlı GPS konumunuza göre en yakından uzağa"
-                  : `${
-                      selectedDistrict !== "Tümü" ? selectedDistrict : selectedCity
-                    } merkezine göre en yakından uzağa`}
-              </span>
+
+              <div className="flex items-center gap-2">
+                {isManualAreaFilter && (
+                  <button
+                    type="button"
+                    onClick={resetToNearestMode}
+                    className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-extrabold text-[11px] border border-red-200 cursor-pointer whitespace-nowrap"
+                  >
+                    Konuma En Yakınlar
+                  </button>
+                )}
+                <span className="text-emerald-700 font-bold flex items-center gap-1">
+                  <CheckCircle2 size={14} />
+                  {!isManualAreaFilter
+                    ? "En yakından uzağa"
+                    : userIsInCity
+                    ? "GPS konumuna göre"
+                    : `${selectedDistrict !== "Tümü" ? selectedDistrict : selectedCity} merkezine göre`}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -697,7 +767,11 @@ export default function NearestHospitals() {
                 const el = document.getElementById(`fac-card-${idx}`);
                 if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
               }}
-              areaTitle={`${selectedCity} ${selectedDistrict !== "Tümü" ? selectedDistrict : ""}`}
+              areaTitle={
+                !isManualAreaFilter
+                  ? "Konumunuza En Yakın"
+                  : `${selectedCity} ${selectedDistrict !== "Tümü" ? selectedDistrict : ""}`
+              }
             />
           </div>
 
@@ -706,22 +780,15 @@ export default function NearestHospitals() {
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center shadow-xs">
               {osmLoading ? (
                 <>
-                  <Loader2 size={36} className="text-red-600 animate-spin mx-auto mb-3" />
-                  <h3 className="text-lg font-black text-slate-900 mb-1">
-                    Canlı Sağlık Kuruluşları Yükleniyor...
+                  <Loader2 size={32} className="text-red-600 animate-spin mx-auto mb-2.5" />
+                  <h3 className="text-base font-black text-slate-900">
+                    En yakın hastaneler yükleniyor...
                   </h3>
-                  <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-                    {selectedCity} {selectedDistrict !== "Tümü" ? `${selectedDistrict} ` : ""}bölgesindeki gerçek hastane ve ASM kayıtları OpenStreetMap üzerinden sorgulanıyor.
-                  </p>
                 </>
               ) : (
                 <>
-                  <Building2 size={40} className="text-slate-300 mx-auto mb-3" />
-                  <h3 className="text-lg font-black text-slate-900 mb-1">Kayıt Bulunamadı</h3>
-                  <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-                    Arama kriterlerinize uygun doğrulanmış sağlık kuruluşu bulunamadı. İlçe seçimini
-                    'Tümü' yaparak veya kategori filtresini değiştirerek tekrar deneyebilirsiniz.
-                  </p>
+                  <Building2 size={36} className="text-slate-300 mx-auto mb-2.5" />
+                  <h3 className="text-base font-black text-slate-900">Kayıt bulunamadı</h3>
                 </>
               )}
             </div>
@@ -847,6 +914,20 @@ export default function NearestHospitals() {
                         <Navigation size={14} className="shrink-0" />
                         <span>Yol Tarifi</span>
                       </a>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          `${fac.name} (${fac.typeName})\nAdres: ${fac.address}${
+                            fac.phone ? `\nTel: ${fac.phone}` : ""
+                          }\nKonum: ${mapsUrl}`
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-h-11 w-11 shrink-0 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 hover:bg-[#25D366]/20 flex items-center justify-center transition-colors"
+                        title="WhatsApp ile Paylaş"
+                        aria-label="WhatsApp ile Paylaş"
+                      >
+                        <WhatsAppIcon size={25} />
+                      </a>
                       <button
                         type="button"
                         onClick={() => shareFacility(fac)}
@@ -862,97 +943,6 @@ export default function NearestHospitals() {
               })}
             </div>
           )}
-
-          {/* SEO Bilgilendirme & Acil Servis Rehberi (Google, Yandex, Bing) */}
-          <div className="mt-12 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-6">
-            <div>
-              <span className="text-xs font-black uppercase tracking-wider text-red-600">
-                ACİL SAĞLIK REHBERİ & HASTANE BİLGİ SİSTEMİ
-              </span>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-                En Yakın Hastane, 7/24 Acil Servis ve Aile Sağlığı Merkezi (ASM) Sorgulama
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
-                Türkiye genelinde 81 il ve 973 ilçede Sağlık Bakanlığı'na bağlı Şehir Hastaneleri,
-                Eğitim ve Araştırma Hastaneleri, Devlet Hastaneleri, Üniversite Hastaneleri, Aile
-                Sağlığı Merkezleri (Sağlık Ocakları) ve nöbetçi sağlık kabinlerinin güncel adres,
-                telefon ve harita yol tarifi bilgilerine anında ulaşabilirsiniz.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-red-50/60 border border-red-100">
-                <h3 className="text-sm font-black text-red-900 flex items-center gap-1.5 mb-1.5">
-                  <HeartPulse size={16} className="text-red-600" />
-                  Acil Servis Triyaj (Yeşil, Sarı, Kırmızı Alan)
-                </h3>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Devlet ve şehir hastanelerinin acil servisleri 7/24 ücretsiz hizmet verir. Hayati
-                  tehlike içeren durumlar <strong>Kırmızı Alan</strong>'da, orta aciliyetli vakalar{" "}
-                  <strong>Sarı Alan</strong>'da, ayaktan hafif başvurular ise{" "}
-                  <strong>Yeşil Alan</strong>'da değerlendirilir.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-100">
-                <h3 className="text-sm font-black text-emerald-900 flex items-center gap-1.5 mb-1.5">
-                  <Stethoscope size={16} className="text-emerald-600" />
-                  Aile Sağlığı Merkezleri (Sağlık Ocağı) Saatleri
-                </h3>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Aile Sağlığı Merkezleri (ASM) hafta içi her gün <strong>08:00 - 17:00</strong>{" "}
-                  saatleri arasında hizmet verir. Muayene, kan tahlili, bebek/çocuk aşıları ve
-                  raporlu ilaç yazdırma işlemleri tamamen ücretsizdir.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-100">
-                <h3 className="text-sm font-black text-blue-900 flex items-center gap-1.5 mb-1.5">
-                  <Syringe size={16} className="text-blue-600" />
-                  Ruhsatlı Sağlık Kabinleri & Evde Bakım
-                </h3>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Hekim tarafından reçete edilmiş enjeksiyon (iğne), serum takma, yara pansumanı,
-                  dikiş alma ve sonda değişimi işlemleri için İl Sağlık Müdürlüğü ruhsatlı sağlık
-                  kabinlerinden destek alabilirsiniz.
-                </p>
-              </div>
-            </div>
-
-            {/* İç Bağlantılar (SEO Internal Linking) */}
-            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/"
-                  className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-extrabold flex items-center gap-1"
-                >
-                  <span>81 İl Nöbetçi Eczaneler</span>
-                  <ArrowRight size={13} />
-                </Link>
-                <Link
-                  href="/sgk-katki-payi-hesaplayici"
-                  className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-extrabold flex items-center gap-1"
-                >
-                  <span>SGK Muayene & İlaç Katkı Payı Hesapla</span>
-                  <ArrowRight size={13} />
-                </Link>
-                <Link
-                  href="/ilk-yardim"
-                  className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-extrabold flex items-center gap-1"
-                >
-                  <span>7/24 Acil İlk Yardım Rehberi</span>
-                  <ArrowRight size={13} />
-                </Link>
-                <Link
-                  href="/blog"
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-extrabold flex items-center gap-1"
-                >
-                  <span>İlaç Fiyatları & MHRS Randevu Kılavuzu</span>
-                  <ArrowRight size={13} />
-                </Link>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
     </main>

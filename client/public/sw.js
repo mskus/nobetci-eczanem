@@ -81,14 +81,25 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept admin or analytics routes
-  if (url.pathname.startsWith("/api/admin") || url.pathname.startsWith("/api/analytics")) {
+  // Never intercept admin, analytics, or real-time SSE event streams
+  if (
+    url.pathname.startsWith("/api/admin") ||
+    url.pathname.startsWith("/api/analytics") ||
+    url.pathname.startsWith("/api/mobile/v1/events") ||
+    url.pathname.startsWith("/api/mobile/events")
+  ) {
     return;
   }
 
-  // Network-first with offline cache fallback for live pharmacy API lookups
-  if (url.origin === self.location.origin && url.pathname.startsWith("/api/pharmacies/")) {
-    event.respondWith(networkFirstWithTimeout(request, API_CACHE, 4000));
+  // Network-first with offline cache fallback for live pharmacy, hospital, medicine & mobile sync APIs
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith("/api/pharmacies/") ||
+      url.pathname.startsWith("/api/hospitals") ||
+      url.pathname.startsWith("/api/medicines") ||
+      url.pathname.startsWith("/api/mobile/"))
+  ) {
+    event.respondWith(networkFirstWithTimeout(request, API_CACHE, 4500));
     return;
   }
 

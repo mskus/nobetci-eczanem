@@ -672,32 +672,52 @@ export async function fetchNearbyPharmaciesAuto(
 }
 
 /**
- * Fetch nearest 26 duty pharmacies from an exact anchor coordinate regardless of city/district boundaries.
+ * Fetch nearest N duty pharmacies from an exact anchor coordinate regardless of city/district boundaries.
+ * Strictly sorted closest-to-farthest and capped at `limit` (e.g. 15 for homepage, 26 for A4 vitrin poster).
  */
-export async function fetchNearest26PharmaciesAuto(
+export async function fetchNearestPharmaciesByCoordsAuto(
   latitude: number,
   longitude: number,
+  limit = 15,
   seedPharmacies: RawPharmacy[] = []
-): Promise<{ date: string; pharmacies: RawPharmacy[] }> {
+): Promise<{ date: string; pharmacies: RawPharmacy[]; sourceName: string }> {
   const today = new Date().toISOString().split("T")[0];
   let fetchedList: RawPharmacy[] = [];
   let date = today;
+  let sourceName = "Resmi Konum Bazlı Nöbetçi Eczane Servisi";
 
   try {
     const res = await safeFetchJson<any>(
-      `${API_BASE_URL}/api/pharmacies/nearest-26?latitude=${latitude}&longitude=${longitude}`,
+      `${API_BASE_URL}/api/pharmacies/nearest?latitude=${latitude}&longitude=${longitude}&limit=${limit}`,
       undefined,
       11000
     );
     if (res?.success && Array.isArray(res.data?.pharmacies)) {
       fetchedList = res.data.pharmacies;
       if (res.data.date) date = res.data.date;
+      if (res.source) sourceName = res.source;
     }
   } catch {
     // ignore, fallback below
   }
 
-  // Merge and deduplicate fetched + already active pharmacies, recomputing distance from anchor
+  // Fallback for static hosting / server unreachable: query nearest city directly without district filtering
+  if (fetchedList.length === 0) {
+    try {
+      const { city: nearestCity } = findNearestCityAndDistrict(latitude, longitude);
+      const cityRes = await fetchDutyPharmaciesAuto(nearestCity, "Tümü", { latitude, longitude });
+      if (cityRes.success && cityRes.days.length > 0) {
+        const todayGroup = cityRes.days.find((d) => d.day === "Bugün") || cityRes.days[0];
+        fetchedList = todayGroup?.pharmacies || [];
+        if (todayGroup?.date) date = todayGroup.date;
+        sourceName = cityRes.sourceName;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Merge and deduplicate fetched + already active pharmacies, recomputing exact Haversine distance from anchor
   const seen = new Set<string>();
   const combined: RawPharmacy[] = [];
 
@@ -706,16 +726,20 @@ export async function fetchNearest26PharmaciesAuto(
     if (!key || seen.has(key)) continue;
     seen.add(key);
 
+    const rawLat = p.location?.latitude != null ? Number(p.location.latitude) : null;
+    const rawLng = p.location?.longitude != null ? Number(p.location.longitude) : null;
+    const hasExact =
+      p.hasExactLocation !== false &&
+      rawLat !== null &&
+      rawLng !== null &&
+      !isNaN(rawLat) &&
+      !isNaN(rawLng) &&
+      rawLat !== 0 &&
+      rawLng !== 0;
+
     let dist = p.distance;
-    if (p.hasExactLocation && p.location?.latitude && p.location?.longitude) {
-      dist = Number(
-        calculateDistanceKm(
-          latitude,
-          longitude,
-          p.location.latitude,
-          p.location.longitude
-        ).toFixed(2)
-      );
+    if (hasExact && rawLat !== null && rawLng !== null) {
+      dist = Number(calculateDistanceKm(latitude, longitude, rawLat, rawLng).toFixed(2));
     } else if (dist === undefined) {
       const fallbackCoords = getDistrictCoordinates(
         p.city?.name || "İstanbul",
@@ -737,7 +761,24 @@ export async function fetchNearest26PharmaciesAuto(
   combined.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
   return {
     date,
-    pharmacies: combined.slice(0, 26),
+    pharmacies: combined.slice(0, limit),
+    sourceName,
   };
 }
+
+/**
+ * Fetch nearest 26 duty pharmacies from an exact anchor coordinate regardless of city/district boundaries.
+ */
+export async function fetchNearest26PharmaciesAuto(
+  latitude: number,
+  longitude: number,
+  seedPharmacies: RawPharmacy[] = []
+): Promise<{ date: string; pharmacies: RawPharmacy[] }> {
+  const result = await fetchNearestPharmaciesByCoordsAuto(latitude, longitude, 26, seedPharmacies);
+  return {
+    date: result.date,
+    pharmacies: result.pharmacies,
+  };
+}
+
 

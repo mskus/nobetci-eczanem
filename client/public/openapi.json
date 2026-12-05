@@ -1,9 +1,9 @@
 {
-  "openapi": "3.0.1",
+  "openapi": "3.0.3",
   "info": {
-    "title": "Nöbetçi Eczanem API",
-    "description": "Türkiye 81 İl ve 973 İlçe Canlı Nöbetçi Eczane ve Sağlık Portalı API Servisi",
-    "version": "v1.0.0"
+    "title": "Nöbetçi Eczanem Mobile Sync & Health API",
+    "description": "81 İl ve 973 İlçe Canlı Nöbetçi Eczane, En Yakın Hastane, 8.000+ İlaç Rehberi ve Otomatik Mobil Uygulama Senkronizasyon API'si.",
+    "version": "1.0.0"
   },
   "servers": [
     {
@@ -11,63 +11,112 @@
     }
   ],
   "paths": {
-    "/api/pharmacies/on-duty": {
+    "/api/mobile/v1/bootstrap": {
       "get": {
-        "operationId": "getOnDutyPharmacies",
-        "summary": "Nöbetçi eczaneleri il ve ilçeye göre listeler",
-        "parameters": [
-          {
-            "name": "city",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "İl adı veya slug (örn. istanbul, ankara)"
-          },
-          {
-            "name": "district",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "İlçe adı (örn. Kadıköy, Çankaya)"
-          }
-        ],
+        "operationId": "getMobileBootstrap",
+        "summary": "Uygulama ayarları, özellik bayrakları, endpoint haritası ve global sürüm hash'i (ETag destekli)",
         "responses": {
-          "200": {
-            "description": "Nöbetçi eczaneler listesi"
-          }
+          "200": { "description": "Bootstrap yapılandırması" },
+          "304": { "description": "İçerik güncel (ETag eşleşti)" }
         }
       }
     },
-    "/api/pharmacies/nearby": {
+    "/api/mobile/v1/version": {
       "get": {
-        "operationId": "getNearbyPharmacies",
-        "summary": "Koordinata en yakın nöbetçi eczaneleri verir",
+        "operationId": "checkMobileVersion",
+        "summary": "Web sitesi güncellendiğinde değişen modülleri (changedModules) döndürür",
         "parameters": [
-          {
-            "name": "latitude",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "longitude",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "number"
-            }
-          }
+          { "name": "contentVersion", "in": "query", "schema": { "type": "string" } },
+          { "name": "cities", "in": "query", "schema": { "type": "string" } },
+          { "name": "pharmacies", "in": "query", "schema": { "type": "string" } },
+          { "name": "hospitals", "in": "query", "schema": { "type": "string" } },
+          { "name": "medicines", "in": "query", "schema": { "type": "string" } },
+          { "name": "guides", "in": "query", "schema": { "type": "string" } },
+          { "name": "config", "in": "query", "schema": { "type": "string" } }
         ],
         "responses": {
-          "200": {
-            "description": "Yakındaki eczaneler"
-          }
+          "200": { "description": "Sürüm fark raporu" }
+        }
+      }
+    },
+    "/api/mobile/v1/sync": {
+      "get": {
+        "operationId": "getMobileSyncBundle",
+        "summary": "Sadece değişen modülleri (cities, guides, config, medicines) tek istekte indirir",
+        "parameters": [
+          { "name": "modules", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Delta senkronizasyon paketi" },
+          "304": { "description": "Değişiklik yok" }
+        }
+      }
+    },
+    "/api/mobile/v1/events": {
+      "get": {
+        "operationId": "subscribeMobileEvents",
+        "summary": "Web sitesi veya 09:00 nöbet vardiyası değiştiğinde anlık bildirim gönderen SSE akışı",
+        "responses": {
+          "200": { "description": "text/event-stream (event: sync)" }
+        }
+      }
+    },
+    "/api/mobile/v1/pharmacies/nearest": {
+      "get": {
+        "operationId": "getMobileNearestPharmacies",
+        "summary": "İl/ilçe sınırı olmadan koordinata en yakın nöbetçi eczaneler (varsayılan 15)",
+        "parameters": [
+          { "name": "lat", "in": "query", "required": true, "schema": { "type": "number" } },
+          { "name": "lng", "in": "query", "required": true, "schema": { "type": "number" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 15 } }
+        ],
+        "responses": {
+          "200": { "description": "En yakın nöbetçi eczaneler" }
+        }
+      }
+    },
+    "/api/mobile/v1/pharmacies": {
+      "get": {
+        "operationId": "getMobileCityPharmacies",
+        "summary": "İl ve ilçeye göre nöbetçi eczaneler",
+        "parameters": [
+          { "name": "city", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "district", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "İl/ilçe nöbetçi eczaneleri" }
+        }
+      }
+    },
+    "/api/mobile/v1/hospitals/nearest": {
+      "get": {
+        "operationId": "getMobileNearestHospitals",
+        "summary": "İl/ilçe sınırı olmadan koordinata en yakın hastaneler ve ASM'ler",
+        "parameters": [
+          { "name": "lat", "in": "query", "required": true, "schema": { "type": "number" } },
+          { "name": "lng", "in": "query", "required": true, "schema": { "type": "number" } },
+          { "name": "radius", "in": "query", "schema": { "type": "integer", "default": 18000 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 20 } }
+        ],
+        "responses": {
+          "200": { "description": "En yakın hastaneler ve ASM'ler" }
+        }
+      }
+    },
+    "/api/mobile/v1/medicines": {
+      "get": {
+        "operationId": "getMobileMedicines",
+        "summary": "8.000+ TİTCK ve SGK ilaç kataloğunda arama ve filtreleme",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "rx", "in": "query", "schema": { "type": "string", "enum": ["all", "otc", "rx"] } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["default", "price-asc", "price-desc", "name-asc"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50 } }
+        ],
+        "responses": {
+          "200": { "description": "İlaç listesi ve istatistikler" }
         }
       }
     }

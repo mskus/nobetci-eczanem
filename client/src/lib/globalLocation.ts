@@ -5,20 +5,44 @@ export interface UserLocation {
 }
 
 const LOCATION_KEY = "nobetci_eczanem_user_location";
+const MAX_CACHE_AGE_MS = 30 * 60 * 1000; // 30 minutes
 let inMemoryLocation: UserLocation | null = null;
 let inFlightPromise: Promise<{ latitude: number; longitude: number } | null> | null = null;
 
+export function clearCachedUserLocation() {
+  inMemoryLocation = null;
+  try {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(LOCATION_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function getCachedUserLocation(): UserLocation | null {
   if (inMemoryLocation) {
-    return inMemoryLocation;
+    if (Date.now() - inMemoryLocation.timestamp <= MAX_CACHE_AGE_MS) {
+      return inMemoryLocation;
+    }
+    inMemoryLocation = null;
   }
   try {
     const raw = typeof window !== "undefined" ? localStorage.getItem(LOCATION_KEY) : null;
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.latitude === "number" && typeof parsed.longitude === "number") {
+    if (
+      parsed &&
+      typeof parsed.latitude === "number" &&
+      typeof parsed.longitude === "number" &&
+      typeof parsed.timestamp === "number" &&
+      Date.now() - parsed.timestamp <= MAX_CACHE_AGE_MS
+    ) {
       inMemoryLocation = parsed;
       return parsed;
+    }
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(LOCATION_KEY);
     }
   } catch {
     // ignore
@@ -55,7 +79,7 @@ export function requestAndCacheUserLocation(
 /**
  * Robust, mobile-safe GPS location requester.
  * Prevents multiple concurrent browser prompts, handles rapid page switching,
- * returns in-memory/localStorage cache immediately if fresh, and falls back cleanly.
+ * returns in-memory/localStorage cache immediately if fresh, and never fakes GPS when denied.
  */
 export function requestGlobalLocation(
   forceFresh = false
@@ -73,7 +97,8 @@ export function requestGlobalLocation(
   }
 
   if (typeof navigator === "undefined" || !navigator.geolocation) {
-    return Promise.resolve(cached ? { latitude: cached.latitude, longitude: cached.longitude } : null);
+    clearCachedUserLocation();
+    return Promise.resolve(null);
   }
 
   inFlightPromise = new Promise<{ latitude: number; longitude: number } | null>((resolve) => {
@@ -85,13 +110,15 @@ export function requestGlobalLocation(
       inFlightPromise = null;
       if (loc) {
         setCachedUserLocation(loc);
+      } else {
+        clearCachedUserLocation();
       }
       resolve(loc);
     };
 
-    // Hard fallback timeout: if browser GPS is stuck, resolve with cached location after 6 seconds
+    // Hard fallback timeout: if browser GPS is stuck, resolve null rather than faking location
     const timer = setTimeout(() => {
-      safeResolve(cached ? { latitude: cached.latitude, longitude: cached.longitude } : null);
+      safeResolve(null);
     }, 6000);
 
     try {
@@ -103,8 +130,14 @@ export function requestGlobalLocation(
             longitude: pos.coords.longitude,
           });
         },
-        () => {
-          // If first attempt fails (e.g. high accuracy timeout), try quick low-accuracy fallback
+        (err) => {
+          // If user explicitly denied geolocation permission, fail immediately and clear cache
+          if (err && err.code === 1) {
+            clearTimeout(timer);
+            safeResolve(null);
+            return;
+          }
+          // If first attempt fails (e.g. position unavailable/timeout), try quick low-accuracy fallback
           try {
             navigator.geolocation.getCurrentPosition(
               (lowPos) => {
@@ -116,20 +149,20 @@ export function requestGlobalLocation(
               },
               () => {
                 clearTimeout(timer);
-                safeResolve(cached ? { latitude: cached.latitude, longitude: cached.longitude } : null);
+                safeResolve(null);
               },
               { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
             );
           } catch {
             clearTimeout(timer);
-            safeResolve(cached ? { latitude: cached.latitude, longitude: cached.longitude } : null);
+            safeResolve(null);
           }
         },
-        { enableHighAccuracy: false, timeout: 4500, maximumAge: 300000 }
+        { enableHighAccuracy: false, timeout: 4500, maximumAge: forceFresh ? 0 : 300000 }
       );
     } catch {
       clearTimeout(timer);
-      safeResolve(cached ? { latitude: cached.latitude, longitude: cached.longitude } : null);
+      safeResolve(null);
     }
   });
 

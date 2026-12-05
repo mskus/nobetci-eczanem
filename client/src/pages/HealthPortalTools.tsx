@@ -142,16 +142,9 @@ export default function HealthPortalTools() {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 text-[11px] font-semibold mb-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
-                İhtiyaç Sırasına Göre Düzenlenmiş Sağlık Portalı
-              </div>
-              <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white">
-                Sağlık & Eczane Araçları Portalı
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                Sağlık &amp; Eczane Araçları Portalı
               </h1>
-              <p className="text-xs sm:text-sm text-emerald-100/90 mt-1 max-w-2xl">
-                Aşağıdaki kutulardan istediğiniz sağlık aracını veya ana menüyü kaydırma yapmadan tek dokunuşla açabilirsiniz.
-              </p>
             </div>
 
             {/* Quick Emergency Action Buttons */}

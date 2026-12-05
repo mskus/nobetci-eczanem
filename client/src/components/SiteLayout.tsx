@@ -391,12 +391,10 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
       <footer className="site-footer bg-gray-950 text-white pt-12 pb-8 border-t border-gray-800">
         <div className="container max-w-6xl mx-auto px-4">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-gray-800">
-            <div className="md:col-span-2 space-y-3">
+            <div className="md:col-span-2 space-y-2">
               <Brand />
-              <p className="text-xs sm:text-sm text-gray-400 max-w-md leading-relaxed">
-                Nöbetçi Eczanem; Türkiye genelinde 81 il ve 973 ilçede açık olan nöbetçi eczaneleri,
-                7/24 acil hastaneleri, SGK katkı payı hesaplayıcıyı, polen & hava indeksini ve TİTCK
-                ilaç geri çekme bültenlerini tek ekranda sunan bağımsız sağlık portalıdır.
+              <p className="text-xs text-gray-400 max-w-sm">
+                81 ilde canlı nöbetçi eczaneler, en yakın hastaneler ve ilaç rehberi.
               </p>
             </div>
 
