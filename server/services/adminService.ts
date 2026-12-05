@@ -73,16 +73,8 @@ function decryptPayload(raw: string): string {
 
 function ensureFile<T>(filename: string, defaultData: T, encryptAtRest = false): T {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     const filePath = path.join(DATA_DIR, filename);
     if (!fs.existsSync(filePath)) {
-      const serialized = JSON.stringify(defaultData, null, 2);
-      fs.writeFileSync(filePath, encryptAtRest ? encryptPayload(serialized) : serialized, {
-        encoding: "utf-8",
-        mode: 0o600,
-      });
       return defaultData;
     }
     const raw = fs.readFileSync(filePath, "utf-8");
