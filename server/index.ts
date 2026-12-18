@@ -319,6 +319,13 @@ async function startServer() {
         `${SITE_ORIGIN}/en-yakin-hastane`,
         `${SITE_ORIGIN}/blog`,
         `${SITE_ORIGIN}/saglik-araclari`,
+        `${SITE_ORIGIN}/hakkimizda`,
+        `${SITE_ORIGIN}/sss`,
+        `${SITE_ORIGIN}/veri-kaynaklari`,
+        `${SITE_ORIGIN}/gizlilik-politikasi`,
+        `${SITE_ORIGIN}/cerez-politikasi`,
+        `${SITE_ORIGIN}/kullanim-kosullari`,
+        `${SITE_ORIGIN}/iletisim`,
         ...citiesData.map((c) => `${SITE_ORIGIN}/${toTurkishSlug(c.slug || c.name)}-nobetci-eczane`),
         ...touristSlugs.flatMap((s) => [
           `${SITE_ORIGIN}/en/${s}-pharmacy-on-duty`,

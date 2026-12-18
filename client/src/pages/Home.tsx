@@ -11,6 +11,11 @@ import {
   isHighIntentHomePath,
   parseLocalizedAreaPath,
 } from "@shared/internationalSeo";
+import {
+  HEALTH_EDITORIAL_GUIDES,
+  PHARMACY_FAQ_ITEMS,
+  buildRegionEditorialSummary,
+} from "@shared/editorialGuides";
 import NotFound from "@/pages/NotFound";
 import {
   ArrowRight,
@@ -492,6 +497,9 @@ export default function Home() {
   const [selectedDayIndex, setSelectedDayIndex] = useState(1);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [expandedGuideId, setExpandedGuideId] = useState<string | null>(
+    HEALTH_EDITORIAL_GUIDES[0]?.id || null
+  );
 
   const ssrInitial = useMemo(() => {
     if (typeof window === "undefined") return null;
@@ -1173,9 +1181,9 @@ export default function Home() {
                       <MobileAd />
                     </div>
                   )}
-                  {(index + 1) % 4 === 0 && (
+                  {(index + 1) % 6 === 0 && index < 18 && (
                     <div className="h-full">
-                      <InlineListAd index={Math.floor((index + 1) / 4)} />
+                      <InlineListAd index={Math.floor((index + 1) / 6)} />
                     </div>
                   )}
                 </div>
@@ -1185,9 +1193,11 @@ export default function Home() {
                   <MobileAd />
                 </div>
               )}
-              <div className="h-full">
-                <InlineListAd index={Math.floor(activePharmacies.length / 4) + 1} />
-              </div>
+              {activePharmacies.length > 0 && activePharmacies.length < 6 && (
+                <div className="h-full">
+                  <InlineListAd index={1} />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1282,6 +1292,141 @@ export default function Home() {
                 </span>
                 <span className="truncate">Veri Kaynakları</span>
               </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Özgün Nöbetçi Eczane Rehberi, Bölgesel Bilgilendirme & Sıkça Sorulan Sorular */}
+      <section
+        id="eczane-bilgi-rehberi"
+        aria-label="Nöbetçi Eczane Rehberi ve Sıkça Sorulan Sorular"
+        className="py-10 bg-white border-t border-slate-200"
+      >
+        <div className="container max-w-6xl mx-auto px-4 space-y-10">
+          {(() => {
+            const regionSummary = buildRegionEditorialSummary(city, district);
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-7 space-y-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-red-700">
+                    Bölgesel Bilgilendirme &amp; Mevzuat
+                  </p>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight [text-wrap:balance]">
+                    {regionSummary.heading}
+                  </h2>
+                  <div className="space-y-3 text-sm sm:text-[15px] text-slate-700 leading-relaxed max-w-prose">
+                    {regionSummary.paragraphs.map((para) => (
+                      <p key={para}>{para}</p>
+                    ))}
+                  </div>
+                  <div className="pt-2 flex flex-wrap items-center gap-4 text-xs sm:text-sm font-bold">
+                    <Link href="/sss" className="text-red-700 hover:underline inline-flex items-center gap-1">
+                      <span>Tüm Sıkça Sorulan Sorular</span>
+                      <ArrowRight size={14} />
+                    </Link>
+                    <Link href="/veri-kaynaklari" className="text-slate-700 hover:text-slate-900 underline">
+                      Resmi Veri Doğrulama Süreci
+                    </Link>
+                    <Link href="/hakkimizda" className="text-slate-700 hover:text-slate-900 underline">
+                      Hakkımızda
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 bg-slate-50 rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                      Sıkça Sorulan Sorular
+                    </h3>
+                    <Link href="/sss" className="text-xs font-bold text-red-700 hover:underline whitespace-nowrap">
+                      Tümü ({PHARMACY_FAQ_ITEMS.length})
+                    </Link>
+                  </div>
+                  <div className="divide-y divide-slate-200">
+                    {PHARMACY_FAQ_ITEMS.slice(0, 4).map((faq) => (
+                      <div key={faq.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                          {faq.question}
+                        </h4>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {faq.answer}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="pt-8 border-t border-slate-200 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-red-700">
+                  Editoryal Sağlık Kütüphanesi
+                </p>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
+                  Eczane, Reçete ve Acil İlaç Rehberleri
+                </h2>
+              </div>
+              <Link
+                href="/blog#saglik-makaleleri"
+                className="text-xs sm:text-sm font-bold text-red-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>Tüm Rehber Yazılarını Oku ({HEALTH_EDITORIAL_GUIDES.length})</span>
+                <ArrowRight size={14} />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+              {HEALTH_EDITORIAL_GUIDES.slice(0, 3).map((article) => {
+                const isOpen = expandedGuideId === article.id;
+                return (
+                  <article
+                    key={article.id}
+                    className="bg-slate-50/70 rounded-2xl border border-slate-200 p-5 flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-2">
+                      <p className="text-xs text-slate-500 font-medium">
+                        {article.category} · {article.readMinutes} dk okuma
+                      </p>
+                      <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                        {article.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {article.summary}
+                      </p>
+
+                      {isOpen && (
+                        <div className="pt-3 mt-3 border-t border-slate-200 space-y-2.5 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                          {article.paragraphs.map((p) => (
+                            <p key={p}>{p}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGuideId((prev) => (prev === article.id ? null : article.id))
+                        }
+                        className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
+                      >
+                        {isOpen ? "Özete Dön" : "Tamamını Oku"}
+                      </button>
+                      <Link
+                        href="/blog"
+                        className="text-xs font-semibold text-slate-600 hover:text-slate-900"
+                      >
+                        İlaç Rehberi →
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </div>

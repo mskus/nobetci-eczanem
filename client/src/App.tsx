@@ -17,6 +17,11 @@ import EarthquakeTracker from "./pages/EarthquakeTracker";
 import Contact from "./pages/Contact";
 import AdminPanel from "./pages/AdminPanel";
 import TouristMedicineGuide from "./pages/TouristMedicineGuide";
+import About from "./pages/About";
+import PrivacyPolicy from "./pages/PrivacyPolicy";
+import CookiePolicy from "./pages/CookiePolicy";
+import TermsOfUse from "./pages/TermsOfUse";
+import FaqPage from "./pages/FaqPage";
 import NotFound from "./pages/NotFound";
 
 function RouteAnalyticsListener() {
@@ -79,6 +84,11 @@ function Router() {
           <Route path="/veri-kaynaklari" component={DataSources} />
           <Route path="/reklam-ver" component={Advertise} />
           <Route path="/iletisim" component={Contact} />
+          <Route path="/hakkimizda" component={About} />
+          <Route path="/gizlilik-politikasi" component={PrivacyPolicy} />
+          <Route path="/cerez-politikasi" component={CookiePolicy} />
+          <Route path="/kullanim-kosullari" component={TermsOfUse} />
+          <Route path="/sss" component={FaqPage} />
           <Route path="/yonetim-kapisi-2026" component={AdminPanel} />
           <Route path="/admin" component={AdminPanel} />
           <Route path="/404" component={NotFound} />

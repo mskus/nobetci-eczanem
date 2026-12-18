@@ -16,7 +16,11 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { PageIntro } from "@/components/SiteLayout";
+import { db } from "@/lib/firebase";
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 export default function Advertise() {
   const [activeTab, setActiveTab] = useState<"reklam" | "iletisim">("reklam");
@@ -54,7 +58,7 @@ export default function Advertise() {
     },
   ];
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || !formEmail.trim() || !formMessage.trim()) {
       toast.error("Lütfen adınız, e-posta adresiniz ve mesajınızı doldurun.");
@@ -62,16 +66,60 @@ export default function Advertise() {
     }
 
     setSubmitting(true);
-    setTimeout(() => {
+    const trimmedName = formName.trim().slice(0, 120);
+    const trimmedEmail = formEmail.trim().slice(0, 160);
+    const trimmedPhone = formPhone.trim().slice(0, 40);
+    const trimmedSubject = formSubject.trim().slice(0, 160) || "Reklam & İş Birliği";
+    const trimmedMessage = formMessage.trim().slice(0, 4000);
+    const msgId = `msg_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
+
+    try {
+      let savedSomewhere = false;
+      try {
+        await setDoc(doc(db, "contact_messages", msgId), {
+          id: msgId,
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+        savedSomewhere = true;
+      } catch {
+        // Fallback to backend API below
+      }
+
+      const res = await fetch(`${API_BASE_URL}/api/contact/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone || undefined,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+        }),
+      }).catch(() => null);
+
+      const json = res ? await res.json().catch(() => ({})) : {};
+      if ((res && res.ok && json.success) || savedSomewhere) {
+        toast.success("Mesajınız başarıyla iletildi!", {
+          description: "Talebiniz yönetici paneline kaydedildi. En kısa sürede dönüş yapılacaktır.",
+        });
+        setFormName("");
+        setFormEmail("");
+        setFormPhone("");
+        setFormMessage("");
+      } else {
+        toast.error(json.error || "Mesaj gönderilemedi. Lütfen tekrar deneyin.");
+      }
+    } catch {
+      toast.error("Sunucuya bağlanılamadı. Lütfen tekrar deneyin.");
+    } finally {
       setSubmitting(false);
-      toast.success("Mesajınız başarıyla iletildi!", {
-        description: "Yetkili ekibimiz en geç 24 saat içinde tarafınıza dönüş yapacaktır.",
-      });
-      setFormName("");
-      setFormEmail("");
-      setFormPhone("");
-      setFormMessage("");
-    }, 800);
+    }
   };
 
   return (

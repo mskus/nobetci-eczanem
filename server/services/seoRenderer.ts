@@ -21,6 +21,11 @@ import {
 import { getOfficialChamberPharmacies } from "./officialChambersApi.js";
 import { getEczaneAdresiDutyPharmacies } from "./eczaneAdresiApi.js";
 import { buildAdSenseSsrHeadMarkup } from "./adminService.js";
+import {
+  HEALTH_EDITORIAL_GUIDES,
+  PHARMACY_FAQ_ITEMS,
+  buildRegionEditorialSummary,
+} from "../../shared/editorialGuides.js";
 
 export const SITE_ORIGIN = "https://nobetcieczane.life";
 export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-nobetci-eczanem.jpg`;
@@ -209,6 +214,46 @@ const STATIC_ROUTES: Record<string, StaticPageMeta> = {
     h1: "İletişim – Nöbetçi Eczanem",
     lead: "Eczane adres/telefon güncellemesi, teknik geri bildirim veya iş birliği talepleriniz için bize yazın.",
     breadcrumbName: "İletişim",
+  },
+  "/hakkimizda": {
+    title: "Hakkımızda ve Editoryal İlkeler | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem portalının misyonu, 6197 sayılı Kanun ve Bölge Eczacı Odaları üzerinden veri doğrulama süreci, editoryal ilkeler ve kurumsal iletişim.",
+    h1: "Nöbetçi Eczanem Hakkında – Misyonumuz ve Editoryal İlkelerimiz",
+    lead: "Türkiye geneli 81 il ve 973 ilçedeki resmi nöbetçi eczane listelerini, acil hastaneleri ve TİTCK ilaç rehberini ücretsiz ve doğrulanmış biçimde sunuyoruz.",
+    breadcrumbName: "Hakkımızda",
+  },
+  "/gizlilik-politikasi": {
+    title: "Gizlilik Politikası ve KVKK Aydınlatma Metni | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem gizlilik politikası, GPS konum verilerinin işlenmesi, KVKK hakları ve Google AdSense üçüncü taraf reklam çerezleri hakkında bilgilendirme.",
+    h1: "Gizlilik Politikası ve Kişisel Verilerin Korunması (KVKK)",
+    lead: "Konum izni yalnızca anlık mesafe hesabı için kullanılır; Google AdSense çerez tercihleri ve KVKK haklarınız hakkında açık bilgilendirme.",
+    breadcrumbName: "Gizlilik Politikası",
+  },
+  "/cerez-politikasi": {
+    title: "Çerez (Cookie) Politikası | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem web sitesinde kullanılan zorunlu teknik çerezler, oturum tercihleri ve Google AdSense reklam çerezleri politikası.",
+    h1: "Çerez (Cookie) ve Yerel Depolama Politikası",
+    lead: "Dil tercihi, konum önbelleği ve reklam ölçümü için kullanılan çerez kategorileri ile tarayıcı üzerinden yönetim yöntemleri.",
+    breadcrumbName: "Çerez Politikası",
+  },
+  "/kullanim-kosullari": {
+    title: "Kullanım Koşulları ve Tıbbi Sorumluluk Reddi | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi Eczanem kullanım koşulları, nöbet çizelgesi değişiklikleri hakkında teyit uyarısı ve sağlık içeriklerine yönelik tıbbi sorumluluk reddi.",
+    h1: "Kullanım Koşulları ve Tıbbi Sorumluluk Reddi",
+    lead: "Sitedeki tüm sağlık ve ilaç rehberleri genel bilgilendirme amaçlıdır; tanı ve tedavi için hekiminize ve eczacınıza danışınız.",
+    breadcrumbName: "Kullanım Koşulları",
+  },
+  "/sss": {
+    title: "Nöbetçi Eczane Sıkça Sorulan Sorular ve Mevzuat Rehberi | Nöbetçi Eczanem",
+    description:
+      "Nöbetçi eczane çalışma saatleri, gece ek ücret kuralları, SGK e-Reçete geçerliliği, reçetesiz antibiyotik yasağı ve acil tıbbi başvuru rehberi.",
+    h1: "Sıkça Sorulan Sorulanlar ve Nöbetçi Eczane Rehberi",
+    lead: "19:00–09:00 nöbet saatleri, pazar nöbeti, SGK katılım payı ve turist ilaç muadilleri hakkında en çok sorulan soruların yanıtları.",
+    breadcrumbName: "Sıkça Sorulan Sorular",
   },
   "/admin": {
     title: "Yönetim Paneli | Nöbetçi Eczanem",
@@ -412,16 +457,85 @@ function buildCoreNavHtml(lang: SeoLang): string {
     ar: "دليل الصيدليات وبدائل الأدوية في تركيا",
   };
   return `<nav aria-label="Main Navigation">
-    <a href="${LANG_HOME_PATHS[lang]}">Home</a>
+    <a href="${LANG_HOME_PATHS[lang]}">Nöbetçi Eczaneler</a>
+    <a href="/en-yakin-hastane">En Yakın Hastane</a>
+    <a href="/blog">İlaç Fiyatları ve Sağlık Rehberi</a>
+    <a href="/saglik-araclari">Sağlık Araçları</a>
     <a href="${guideHref}">${escapeHtml(guideLabel[lang])}</a>
-    <a href="/en-yakin-hastane">24/7 Emergency Hospitals</a>
-    <a href="/blog">Medicine Prices</a>
+    <a href="/sss">SSS</a>
+    <a href="/hakkimizda">Hakkımızda</a>
     <a href="/">TR</a>
     <a href="/en">EN</a>
     <a href="/de">DE</a>
     <a href="/ru">RU</a>
     <a href="/ar">AR</a>
   </nav>`;
+}
+
+function buildSsrFooterHtml(): string {
+  return `<footer>
+    <nav aria-label="Kurumsal ve Yasal Bağlantılar">
+      <a href="/hakkimizda">Hakkımızda</a>
+      <a href="/gizlilik-politikasi">Gizlilik Politikası</a>
+      <a href="/cerez-politikasi">Çerez Politikası</a>
+      <a href="/kullanim-kosullari">Kullanım Koşulları &amp; Tıbbi Sorumluluk Reddi</a>
+      <a href="/sss">Sıkça Sorulan Sorular</a>
+      <a href="/veri-kaynaklari">Veri Kaynakları</a>
+      <a href="/iletisim">İletişim</a>
+    </nav>
+    <p>© 2026 Nöbetçi Eczanem · 6197 Sayılı Kanun ve TEB Esaslarına Uygun Bilgilendirme · destek@nobetcieczane.life</p>
+  </footer>`;
+}
+
+function buildEditorialSectionSsrHtml(opts: {
+  cityName?: string;
+  districtName?: string | null;
+  articleLimit?: number;
+  faqLimit?: number;
+}): string {
+  const region = opts.cityName
+    ? buildRegionEditorialSummary(opts.cityName, opts.districtName)
+    : null;
+  const articles = HEALTH_EDITORIAL_GUIDES.slice(0, opts.articleLimit ?? 3);
+  const faqs = PHARMACY_FAQ_ITEMS.slice(0, opts.faqLimit ?? 4);
+
+  const regionHtml = region
+    ? `<section>
+        <h2>${escapeHtml(region.heading)}</h2>
+        ${region.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+      </section>`
+    : "";
+
+  const articlesHtml = articles.length
+    ? `<section>
+        <h2>Eczane, Reçete ve Acil Sağlık Rehberleri</h2>
+        ${articles
+          .map(
+            (a) => `<article>
+              <h3>${escapeHtml(a.title)}</h3>
+              ${a.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+              <ul>${a.keyTakeaways.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}</ul>
+            </article>`
+          )
+          .join("")}
+      </section>`
+    : "";
+
+  const faqHtml = faqs.length
+    ? `<section>
+        <h2>Sıkça Sorulan Sorular</h2>
+        ${faqs
+          .map(
+            (f) => `<article>
+              <h3>${escapeHtml(f.question)}</h3>
+              <p>${escapeHtml(f.answer)}</p>
+            </article>`
+          )
+          .join("")}
+      </section>`
+    : "";
+
+  return `${regionHtml}${articlesHtml}${faqHtml}`;
 }
 
 function buildPharmacyListHtml(
@@ -596,10 +710,12 @@ function replaceMetaTags(
     );
   }
 
-  // Inject live Google AdSense verification meta + script + safe verification meta tags in SSR <head>
-  const adsenseHead = buildAdSenseSsrHeadMarkup();
-  if (adsenseHead) {
-    out = out.replace(/<\/head>/i, `    ${adsenseHead}\n  </head>`);
+  // Inject live Google AdSense verification meta + script + safe verification meta tags on indexable content pages only
+  if (!opts.robots?.includes("noindex")) {
+    const adsenseHead = buildAdSenseSsrHeadMarkup();
+    if (adsenseHead) {
+      out = out.replace(/<\/head>/i, `    ${adsenseHead}\n  </head>`);
+    }
   }
 
   if (out.includes("<!-- SSR_BODY -->")) {
@@ -876,8 +992,10 @@ export async function renderSeoHtml(params: {
       <p>${escapeHtml(meta.desc)}</p>
       <p>${escapeHtml(todayLabel)} · <a href="${TOURIST_GUIDE_PATHS[lang]}">Turkey Pharmacy &amp; Medicine Equivalents Guide (Tylenol / Parol)</a> · <a href="/ar/sanliurfa-saydaliya-munawaba">الصيدليات المناوبة في أورفا</a></p>
       ${buildPharmacyListHtml(ssrHomePharmacies.slice(0, 15), "İstanbul", todayLabel, lang)}
+      ${buildEditorialSectionSsrHtml({ cityName: "Türkiye", articleLimit: 3, faqLimit: 5 })}
       <section><ul>${topDistrictsHtml}</ul></section>
       ${buildCityLinksHtml(citiesData, lang)}
+      ${buildSsrFooterHtml()}
     </main>`;
 
     return {
@@ -1298,8 +1416,15 @@ export async function renderSeoHtml(params: {
       <h1>${escapeHtml(copy.h1)}</h1>
       <p>${escapeHtml(copy.description)}</p>
       ${buildPharmacyListHtml(pharmacies, areaLabel, todayLabel, lang)}
+      ${buildEditorialSectionSsrHtml({
+        cityName: area.city.name,
+        districtName: area.district?.name || null,
+        articleLimit: 2,
+        faqLimit: 3,
+      })}
       ${buildDistrictLinksHtml(area.city, lang)}
       ${buildCityLinksHtml(citiesData, lang)}
+      ${buildSsrFooterHtml()}
     </main>`;
 
     return {
@@ -1316,7 +1441,7 @@ export async function renderSeoHtml(params: {
     };
   }
 
-  // 4. Static known Turkish subpages
+  // 4. Static known Turkish subpages (rich editorial SSR HTML per route for AdSense & Googlebot parity)
   const staticPage = STATIC_ROUTES[cleanPath];
   if (staticPage) {
     const canonicalUrl = `${SITE_ORIGIN}${cleanPath}`;
@@ -1337,12 +1462,53 @@ export async function renderSeoHtml(params: {
       },
     ];
 
-    const bodyHtml = `<main>
-      <header>${buildCoreNavHtml("tr")}</header>
-      <h1>${escapeHtml(staticPage.h1)}</h1>
-      <p>${escapeHtml(staticPage.lead)}</p>
-      ${buildCityLinksHtml(citiesData, "tr")}
-    </main>`;
+    const routeRichBody = (() => {
+      if (cleanPath === "/gizlilik-politikasi") {
+        return `<section>
+          <h2>Kişisel Veriler, GPS Konum İzni ve Google AdSense Çerez Politikası</h2>
+          <p>Nöbetçi Eczanem ziyaretçilerinden üyelik veya kimlik bilgisi talep etmez. Konum izni verdiğinizde GPS koordinatlarınız yalnızca en yakın açık nöbetçi eczane ve hastanelerin mesafesini hesaplamak amacıyla kullanılır, üçüncü taraflarla paylaşılmaz veya ticari amaçla satılmaz.</p>
+          <p>Sitemizde Google AdSense reklam teknolojileri kullanılabilmektedir. Google dahil üçüncü taraf tedarikçiler, kullanıcının bu web sitesine veya diğer web sitelerine yaptığı önceki ziyaretlere dayalı reklam sunmak amacıyla çerez kullanabilir. Kişiselleştirilmiş reklam tercihlerinizi Google Reklam Ayarları (adssettings.google.com) üzerinden dilediğiniz zaman yönetebilirsiniz.</p>
+          <p>6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) kapsamında iletişim formu aracılığıyla iletilen mesajlarınıza ilişkin bilgi ve silme talepleriniz için destek@nobetcieczane.life adresine başvurabilirsiniz.</p>
+        </section>`;
+      }
+      if (cleanPath === "/cerez-politikasi") {
+        return `<section>
+          <h2>Zorunlu Teknik Kayıtlar ve Reklam Çerezleri</h2>
+          <p>Dil seçimi (TR, EN, DE, RU, AR), son konum önbelleği ve oturum güvenliği için tarayıcı depolama kayıtları kullanılır. Ayrıca Google AdSense hizmeti sıklık sınırı ve geçersiz tıklama koruması amacıyla çerezlerden yararlanabilir. Tarayıcı gizlilik ayarlarınızdan çerezleri dilediğiniz zaman silebilir veya engelleyebilirsiniz.</p>
+        </section>`;
+      }
+      if (cleanPath === "/kullanim-kosullari") {
+        return `<section>
+          <h2>Tıbbi Sorumluluk Reddi ve Nöbet Listesi Teyit Uyarısı</h2>
+          <p>Portalda yer alan ilaç fiyatları, etken madde özetleri, SGK katılım payı hesaplamaları, etkileşim uyarıları ve ilk yardım bilgileri yalnızca genel bilgilendirme amaçlıdır ve hekim muayenesinin veya eczacı danışmanlığının yerini almaz. Acil durumlarda 112 Acil Çağrı Merkezi'ni arayınız. Bölge Eczacı Odaları kaynaklı nöbet çizelgelerinde gün içi değişiklik ihtimaline karşı gece saatlerinde gitmeden önce telefonla teyit almanız önerilir.</p>
+        </section>`;
+      }
+      if (cleanPath === "/hakkimizda") {
+        return `<section>
+          <h2>Misyonumuz ve 6197 Sayılı Kanun Kapsamında Doğrulama</h2>
+          <p>Nöbetçi Eczanem (nobetcieczane.life), Türkiye genelindeki 81 il ve 973 ilçede güncel nöbetçi eczane listelerini Bölge Eczacı Odaları ve e-Devlet/TİTCK resmi kayıtlarıyla eş zamanlı sunan bağımsız bir sağlık bilgilendirme portalıdır.</p>
+          <p>Her sabah saat 09:00 nöbet devri ile önbellekler temizlenerek yeni günün resmi nöbet çizelgeleri yayına alınır. Portal ayrıca TİTCK ruhsatlı ilaç rehberi, SGK katkı payı hesaplayıcısı, acil hastane bulucu ve turist ilaç muadilleri rehberini ücretsiz sunar. İletişim: destek@nobetcieczane.life</p>
+        </section>`;
+      }
+      if (cleanPath === "/sss") {
+        return buildEditorialSectionSsrHtml({ articleLimit: 6, faqLimit: PHARMACY_FAQ_ITEMS.length });
+      }
+      if (cleanPath === "/blog") {
+        return buildEditorialSectionSsrHtml({ articleLimit: HEALTH_EDITORIAL_GUIDES.length, faqLimit: 4 });
+      }
+      return buildEditorialSectionSsrHtml({ articleLimit: 3, faqLimit: 4 });
+    })();
+
+    const bodyHtml = staticPage.noindex
+      ? `<main><h1>${escapeHtml(staticPage.h1)}</h1><p>${escapeHtml(staticPage.lead)}</p></main>`
+      : `<main>
+          <header>${buildCoreNavHtml("tr")}</header>
+          <h1>${escapeHtml(staticPage.h1)}</h1>
+          <p>${escapeHtml(staticPage.lead)}</p>
+          ${routeRichBody}
+          ${buildCityLinksHtml(citiesData, "tr")}
+          ${buildSsrFooterHtml()}
+        </main>`;
 
     return {
       statusCode: 200,
@@ -1420,9 +1586,14 @@ export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
     { loc: `${SITE_ORIGIN}/kan-bagisi`, changefreq: "weekly", priority: "0.75" },
     { loc: `${SITE_ORIGIN}/ilk-yardim`, changefreq: "monthly", priority: "0.75" },
     { loc: `${SITE_ORIGIN}/deprem`, changefreq: "hourly", priority: "0.8" },
-    { loc: `${SITE_ORIGIN}/veri-kaynaklari`, changefreq: "monthly", priority: "0.6" },
+    { loc: `${SITE_ORIGIN}/veri-kaynaklari`, changefreq: "monthly", priority: "0.7" },
+    { loc: `${SITE_ORIGIN}/hakkimizda`, changefreq: "monthly", priority: "0.7" },
+    { loc: `${SITE_ORIGIN}/sss`, changefreq: "weekly", priority: "0.8" },
+    { loc: `${SITE_ORIGIN}/gizlilik-politikasi`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE_ORIGIN}/cerez-politikasi`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE_ORIGIN}/kullanim-kosullari`, changefreq: "monthly", priority: "0.5" },
     { loc: `${SITE_ORIGIN}/reklam-ver`, changefreq: "monthly", priority: "0.5" },
-    { loc: `${SITE_ORIGIN}/iletisim`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE_ORIGIN}/iletisim`, changefreq: "monthly", priority: "0.6" },
   ];
 
   // All 81 Turkish provinces + all 973 Turkish districts

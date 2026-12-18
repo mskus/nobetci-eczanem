@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { MEDICINES_DATABASE, type MedicineItem } from "@/lib/medicineData";
 import { PAINKILLER_GUIDE } from "@/lib/painkillerData";
+import { HEALTH_EDITORIAL_GUIDES } from "@shared/editorialGuides";
 
 interface PortalMedicineItem {
   id: string;
@@ -820,6 +821,58 @@ export default function Blog() {
               </table>
             </div>
           )}
+        </section>
+
+        {/* Editoryal Sağlık & Eczacılık Kütüphanesi */}
+        <section id="saglik-makaleleri" className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-8">
+          <header className="pb-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider text-red-700">
+                Sağlık &amp; Eczacılık Kütüphanesi
+              </p>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                İlaç Kullanımı, SGK Kuralları ve Nöbetçi Eczane Rehberleri
+              </h2>
+            </div>
+            <Link
+              href="/sss"
+              className="text-xs sm:text-sm font-bold text-red-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span>Sıkça Sorulan Sorular</span>
+              <ArrowRight size={14} />
+            </Link>
+          </header>
+
+          <div className="divide-y divide-slate-200">
+            {HEALTH_EDITORIAL_GUIDES.map((article, idx) => (
+              <article key={article.id} id={article.id} className="py-7 first:pt-2 last:pb-2 space-y-4">
+                <div className="space-y-1.5">
+                  <p className="text-xs text-slate-500 font-medium">
+                    {String(idx + 1).padStart(2, "0")}. {article.category} · {article.readMinutes} dk okuma ·{" "}
+                    {article.updatedAt}
+                  </p>
+                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">
+                    {article.title}
+                  </h3>
+                </div>
+
+                <div className="space-y-3 text-sm text-slate-700 leading-relaxed max-w-prose">
+                  {article.paragraphs.map((para) => (
+                    <p key={para}>{para}</p>
+                  ))}
+                </div>
+
+                <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-900">Öne Çıkan Bilgiler</p>
+                  <ul className="space-y-1 text-xs sm:text-sm text-slate-700">
+                    {article.keyTakeaways.map((item) => (
+                      <li key={item}>• {item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
 
         <p className="text-xs text-slate-500 text-center">

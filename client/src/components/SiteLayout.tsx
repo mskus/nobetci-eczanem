@@ -395,55 +395,71 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
       <footer className="site-footer bg-gray-950 text-white pt-12 pb-8 border-t border-gray-800">
         <div className="container max-w-6xl mx-auto px-4">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-gray-800">
-            <div className="md:col-span-2 space-y-2">
+            <div className="md:col-span-2 space-y-2.5">
               <Brand />
-              <p className="text-xs text-gray-400 max-w-sm">
-                81 ilde canlı nöbetçi eczaneler, en yakın hastaneler ve ilaç rehberi.
+              <p className="text-xs text-gray-400 max-w-md leading-relaxed">
+                Türkiye&apos;nin 81 il ve 973 ilçesinde güncel nöbetçi eczaneler, 7/24 acil hastaneler,
+                TİTCK ilaç rehberi ve çok dilli sağlık bilgilendirme portalı.
+              </p>
+              <p className="text-[11px] text-gray-500 max-w-md leading-relaxed">
+                Editoryal &amp; teknik iletişim:{" "}
+                <a href="mailto:destek@nobetcieczane.life" className="text-gray-300 underline">
+                  destek@nobetcieczane.life
+                </a>
               </p>
             </div>
 
             <div>
               <h4 className="text-xs font-black uppercase tracking-wider text-gray-400 mb-3">
-                Sağlık Portalı & Servisler
+                Sağlık Portalı &amp; Servisler
               </h4>
               <div className="flex flex-col space-y-2 text-xs font-semibold text-gray-300">
                 <Link href="/" className="hover:text-red-400">
                   Nöbetçi Eczaneler (Canlı)
                 </Link>
                 <Link href="/en-yakin-hastane" className="hover:text-red-400">
-                  En Yakın Hastane & ASM
+                  En Yakın Hastane &amp; ASM
+                </Link>
+                <Link href="/blog" className="hover:text-amber-300">
+                  İlaç Fiyatları &amp; Sağlık Rehberi
                 </Link>
                 <Link href="/sgk-katki-payi-hesaplayici" className="hover:text-emerald-400">
                   SGK Katkı Payı Hesaplayıcı
                 </Link>
-                <Link href="/hava-kalitesi-polen" className="hover:text-cyan-400">
-                  Polen & Hava Kalitesi İndeksi
-                </Link>
                 <Link href="/titck-ilac-geri-cekme" className="hover:text-amber-400">
                   TİTCK İlaç Geri Çekme Bülteni
                 </Link>
-                <Link href="/kan-bagisi" className="hover:text-red-400">
-                  Kızılay Kan Bağış Noktaları
+                <Link href="/sss" className="hover:text-white">
+                  Sıkça Sorulan Sorular (SSS)
                 </Link>
               </div>
             </div>
 
             <div>
               <h4 className="text-xs font-black uppercase tracking-wider text-gray-400 mb-3">
-                Kurumsal & Altyapı
+                Kurumsal &amp; Yasal Politikalar
               </h4>
               <div className="flex flex-col space-y-2 text-xs font-semibold text-gray-300">
-                <Link href="/blog" className="hover:text-white">
-                  İlaç & Sağlık Rehberi (Blog)
+                <Link href="/hakkimizda" className="hover:text-white">
+                  Hakkımızda &amp; Editoryal İlkeler
                 </Link>
-                <Link href="/reklam-ver" className="hover:text-white">
-                  Reklam & Sponsorluk
+                <Link href="/gizlilik-politikasi" className="hover:text-white">
+                  Gizlilik Politikası (KVKK &amp; AdSense)
+                </Link>
+                <Link href="/cerez-politikasi" className="hover:text-white">
+                  Çerez Politikası
+                </Link>
+                <Link href="/kullanim-kosullari" className="hover:text-white">
+                  Kullanım Koşulları &amp; Tıbbi Uyarı
+                </Link>
+                <Link href="/veri-kaynaklari" className="hover:text-white">
+                  Veri Kaynakları &amp; Doğrulama
                 </Link>
                 <Link href="/iletisim" className="hover:text-white">
-                  Bize Ulaşın / Destek
+                  Bize Ulaşın / İletişim
                 </Link>
-                <Link href="/veri-kaynaklari" className="text-gray-400 hover:text-white">
-                  Veri Kaynakları & API
+                <Link href="/reklam-ver" className="text-gray-400 hover:text-white">
+                  Reklam &amp; Sponsorluk
                 </Link>
               </div>
             </div>
@@ -451,14 +467,23 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
             <span>
-              © 2026 Nöbetçi Eczanem · Sağlık Bakanlığı ve TEB Esaslarına Uygun Bilgilendirme
+              © 2026 Nöbetçi Eczanem · 6197 Sayılı Kanun ve TEB Esaslarına Uygun Bilgilendirme Portalı
             </span>
-            <div className="flex items-center gap-4 text-[11px]">
-              <Link href="/veri-kaynaklari" className="hover:text-gray-300 underline">
-                Veri Kaynakları & Tüketim
+            <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
+              <Link href="/hakkimizda" className="hover:text-gray-300 underline">
+                Hakkımızda
+              </Link>
+              <Link href="/gizlilik-politikasi" className="hover:text-gray-300 underline">
+                Gizlilik Politikası
+              </Link>
+              <Link href="/cerez-politikasi" className="hover:text-gray-300 underline">
+                Çerezler
+              </Link>
+              <Link href="/kullanim-kosullari" className="hover:text-gray-300 underline">
+                Kullanım Koşulları
               </Link>
               <Link href="/iletisim" className="hover:text-gray-300 underline">
-                İletişim & Geri Bildirim
+                İletişim
               </Link>
               <Link href="/yonetim-kapisi-2026" className="text-gray-600 hover:text-gray-400">
                 Yönetim
