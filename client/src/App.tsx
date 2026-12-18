@@ -42,17 +42,23 @@ function Router() {
       <RouteAnalyticsListener />
       <SiteLayout>
         <Switch>
-          {/* Multilingual Clean Homepages */}
+          {/* Multilingual Clean Homepages & High-Intent Search Landing Routes */}
           <Route path="/" component={Home} />
           <Route path="/en" component={Home} />
+          <Route path="/en/pharmacy-near-me" component={Home} />
+          <Route path="/en/24-hour-pharmacy" component={Home} />
+          <Route path="/en/pharmacy-on-duty-near-me" component={Home} />
           <Route path="/de" component={Home} />
           <Route path="/ru" component={Home} />
           <Route path="/ar" component={Home} />
+          <Route path="/ar/aqrab-saydaliya-munawaba" component={Home} />
+          <Route path="/ar/saydaliya-munawaba" component={Home} />
           <Route path="/fr" component={Home} />
 
           {/* 5-Language Tourist Pharmacy & Medicine Equivalents Guide */}
           <Route path="/turist-ilac-muadilleri-rehberi" component={TouristMedicineGuide} />
           <Route path="/en/turkey-pharmacy-medicine-guide" component={TouristMedicineGuide} />
+          <Route path="/en/tylenol-in-turkey" component={TouristMedicineGuide} />
           <Route path="/de/tuerkei-apotheke-medikamente-ratgeber" component={TouristMedicineGuide} />
           <Route path="/ru/apteki-i-analogi-lekarstv-v-turtsii" component={TouristMedicineGuide} />
           <Route path="/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya" component={TouristMedicineGuide} />

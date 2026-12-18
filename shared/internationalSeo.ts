@@ -67,6 +67,14 @@ export const TOURIST_CITY_NAMES: Record<string, LocalizedLabelMap> = {
   hatay: { en: "Hatay", de: "Hatay", ru: "Хатай", ar: "هاتاي" },
   eskisehir: { en: "Eskisehir", de: "Eskisehir", ru: "Эскишехир", ar: "إسكي شهير" },
   isparta: { en: "Isparta", de: "Isparta", ru: "Ыспарта", ar: "إسبارطة" },
+  sanliurfa: { en: "Sanliurfa (Urfa)", de: "Sanliurfa (Urfa)", ru: "Шанлыурфа (Урфа)", ar: "أورفا (شانلي أورفا)" },
+  mardin: { en: "Mardin", de: "Mardin", ru: "Мардин", ar: "ماردين" },
+  diyarbakir: { en: "Diyarbakir", de: "Diyarbakir", ru: "Диярбакыр", ar: "ديار بكر" },
+  van: { en: "Van", de: "Van", ru: "Ван", ar: "فان" },
+  erzurum: { en: "Erzurum", de: "Erzurum", ru: "Эрзурум", ar: "أرضروم" },
+  malatya: { en: "Malatya", de: "Malatya", ru: "Малатья", ar: "ملاطية" },
+  kahramanmaras: { en: "Kahramanmaras", de: "Kahramanmaras", ru: "Кахраманмараш", ar: "كهرمان مرعش" },
+  afyonkarahisar: { en: "Afyonkarahisar", de: "Afyonkarahisar", ru: "Афьонкарахисар", ar: "أفيون قره حصار" },
 };
 
 // High-traffic tourist & expat districts (62 districts) with localized names
@@ -147,6 +155,14 @@ export const TOURIST_DISTRICTS: Array<{
   { citySlug: "mersin", districtTr: "Mezitli", districtSlug: "mezitli", labels: { en: "Mezitli", de: "Mezitli", ru: "Мезитли", ar: "ميزيتلي" } },
   { citySlug: "mersin", districtTr: "Yenişehir", districtSlug: "yenisehir", labels: { en: "Yenisehir", de: "Yenisehir", ru: "Енишехир", ar: "يني شهير" } },
   { citySlug: "balikesir", districtTr: "Ayvalık", districtSlug: "ayvalik", labels: { en: "Ayvalik", de: "Ayvalik", ru: "Айвалык", ar: "أيفاليك" } },
+  // Sanliurfa (Urfa), Gaziantep, Adana, Konya (High Arabic & regional search demand)
+  { citySlug: "sanliurfa", districtTr: "Haliliye", districtSlug: "haliliye", labels: { en: "Haliliye (Urfa Center)", de: "Haliliye (Urfa Zentrum)", ru: "Халилие (Урфа)", ar: "خليلية (أورفا)" } },
+  { citySlug: "sanliurfa", districtTr: "Eyyübiye", districtSlug: "eyyubiye", labels: { en: "Eyyubiye", de: "Eyyübiye", ru: "Эйюбие", ar: "أيوبيه (أورفا)" } },
+  { citySlug: "sanliurfa", districtTr: "Karaköprü", districtSlug: "karakopru", labels: { en: "Karakopru", de: "Karaköprü", ru: "Каракёпрю", ar: "قره كوبرو" } },
+  { citySlug: "gaziantep", districtTr: "Şahinbey", districtSlug: "sahinbey", labels: { en: "Sahinbey", de: "Sahinbey", ru: "Шахинбей", ar: "شاهين بيه" } },
+  { citySlug: "gaziantep", districtTr: "Şehitkamil", districtSlug: "sehitkamil", labels: { en: "Sehitkamil", de: "Sehitkamil", ru: "Шехиткамиль", ar: "شهيد كامل" } },
+  { citySlug: "adana", districtTr: "Seyhan", districtSlug: "seyhan", labels: { en: "Seyhan", de: "Seyhan", ru: "Сейхан", ar: "سيهان" } },
+  { citySlug: "konya", districtTr: "Selçuklu", districtSlug: "selcuklu", labels: { en: "Selcuklu", de: "Selcuklu", ru: "Сельчуклу", ar: "سلجوقلو" } },
 ];
 
 export function isForeignSeoLang(val?: string | null): val is ForeignSeoLang {
@@ -200,10 +216,24 @@ export function detectLangFromPathname(pathname: string): SeoLang | null {
 
 export function isTouristGuidePath(pathname: string): SeoLang | null {
   const clean = (pathname || "/").replace(/\/+$/, "") || "/";
+  if (clean === "/en/tylenol-in-turkey") return "en";
   for (const lang of ALL_SEO_LANGS) {
     if (TOURIST_GUIDE_PATHS[lang] === clean) return lang;
   }
   return null;
+}
+
+export const HIGH_INTENT_HOME_PATHS: Record<string, SeoLang> = {
+  "/en/pharmacy-near-me": "en",
+  "/en/24-hour-pharmacy": "en",
+  "/en/pharmacy-on-duty-near-me": "en",
+  "/ar/aqrab-saydaliya-munawaba": "ar",
+  "/ar/saydaliya-munawaba": "ar",
+};
+
+export function isHighIntentHomePath(pathname: string): SeoLang | null {
+  const clean = (pathname || "/").replace(/\/+$/, "") || "/";
+  return HIGH_INTENT_HOME_PATHS[clean] || null;
 }
 
 export interface TouristLandmark {
@@ -675,16 +705,16 @@ export const TURKEY_MEDICINE_EQUIVALENTS: MedicineEquivalentItem[] = [
   {
     id: "paracetamol",
     category: "pain",
-    activeIngredient: "Paracetamol / Acetaminophen (500mg)",
-    internationalNames: "Tylenol, Panadol, Ben-u-ron, Doliprane, Парацетамол, بنادول / أدول",
-    turkishEquivalents: ["Parol", "Minoset", "Vermidon", "Calpol (çocuk/kids)"],
+    activeIngredient: "Paracetamol / Acetaminophen (500mg) — Tylenol Equivalent",
+    internationalNames: "Tylenol, Panadol, Ben-u-ron, Doliprane, Парацетамол, بنادول / تايلينول / أدول",
+    turkishEquivalents: ["Parol (500mg)", "Minoset", "Vermidon", "Calpol (çocuk/kids)"],
     prescriptionRequired: false,
     notes: {
-      tr: "Baş ağrısı ve ateş için en yaygın ağrı kesicidir. Parol, Türkiye'deki en bilinen parasetamol markasıdır.",
-      en: "Widely used for headaches and fever. Parol and Minoset are the standard Turkish equivalents to Panadol / Tylenol.",
-      de: "Standardmittel gegen Kopfschmerzen und Fieber. Parol und Minoset sind die gängigsten Paracetamol-Marken in der Türkei.",
-      ru: "Базовое средство от головной боли и температуры. Parol и Minoset — популярные турецкие аналоги Панадола.",
-      ar: "مسكن آمن للصداع والحرارة. بارول (Parol) ومينوسيت هما البديل الأشهر للبنادول في تركيا.",
+      tr: "Baş ağrısı ve ateş için en yaygın ağrı kesicidir. Parol ve Minoset, ABD'deki Tylenol ve Panadol'un Türkiye'deki birebir muadilidir.",
+      en: "Looking for Tylenol in Turkey? Ask any Turkish pharmacy for 'Parol' or 'Minoset' (Paracetamol/Acetaminophen 500mg). Available over-the-counter without a prescription.",
+      de: "Standardmittel gegen Kopfschmerzen und Fieber. Parol und Minoset sind die gängigsten Paracetamol-Marken (Tylenol / Panadol) in der Türkei.",
+      ru: "Базовое средство от головной боли и температуры. Parol и Minoset — популярные турецкие аналоги Панадола и Тайленола (Tylenol).",
+      ar: "مسكن آمن للصداع والحرارة. بارول (Parol) ومينوسيت هما البديل الأشهر للبنادول وتايلينول (Tylenol) في صيدليات تركيا بدون وصفة.",
     },
   },
   {

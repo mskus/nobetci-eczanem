@@ -2,6 +2,7 @@ import { TURKEY_DISTRICTS, toTurkishSlug } from "../../shared/turkeyDistricts.js
 import {
   ALL_SEO_LANGS,
   FOREIGN_SEO_LANGS,
+  HIGH_INTENT_HOME_PATHS,
   LANG_HOME_PATHS,
   TOURIST_CITY_NAMES,
   TOURIST_DISTRICTS,
@@ -12,6 +13,7 @@ import {
   buildLocalizedAreaPath,
   getLocalizedCityName,
   getLocalizedDistrictName,
+  isHighIntentHomePath,
   isTouristGuidePath,
   parseLocalizedAreaPath,
   type SeoLang,
@@ -30,14 +32,60 @@ export interface CityRecord {
 }
 
 interface SsrPharmacy {
+  id?: string;
   name: string;
   address: string;
   phone: string;
+  phone2?: string | null;
   district: string;
   city: string;
   lat: number | null;
   lng: number | null;
   landmark?: string | null;
+  dutyHours?: string | null;
+  sourceLabel?: string;
+}
+
+function toClientRawPharmacies(
+  pharmacies: SsrPharmacy[],
+  fallbackCityName: string,
+  dateStr: string
+) {
+  return pharmacies.slice(0, 20).map((p, idx) => {
+    const cName = p.city || fallbackCityName;
+    const dName = p.district || "";
+    const hasExact =
+      typeof p.lat === "number" &&
+      typeof p.lng === "number" &&
+      !isNaN(p.lat) &&
+      !isNaN(p.lng) &&
+      p.lat !== 0 &&
+      p.lng !== 0;
+    return {
+      id: p.id || `ssr-${toTurkishSlug(cName)}-${idx}`,
+      name: p.name,
+      address: p.address,
+      landmark: p.landmark || null,
+      addressDescription: null,
+      phone: p.phone || "",
+      phone2: p.phone2 || null,
+      location: {
+        latitude: hasExact ? p.lat : null,
+        longitude: hasExact ? p.lng : null,
+      },
+      hasExactLocation: hasExact,
+      mapsUrl: hasExact
+        ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`
+        : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+            `${p.name} ${p.address} ${dName} ${cName}`.trim()
+          )}`,
+      city: { name: cName, slug: toTurkishSlug(cName) },
+      district: { name: dName, slug: toTurkishSlug(dName) },
+      duty: { date: dateStr, isVerified: true },
+      dutyHours: p.dutyHours || null,
+      sourceLabel: p.sourceLabel || "Resmi Nöbetçi Eczane Listesi",
+    };
+  });
 }
 
 interface StaticPageMeta {
@@ -239,15 +287,19 @@ async function fetchSsrPharmaciesWithTimeout(
     try {
       const chamberRes = await getOfficialChamberPharmacies(citySlug, districtName);
       if (chamberRes && chamberRes.pharmacies.length > 0) {
-        return chamberRes.pharmacies.slice(0, 40).map((p: any) => ({
+        return chamberRes.pharmacies.slice(0, 40).map((p: any, idx: number) => ({
+          id: String(p.id || `ssr-ch-${citySlug}-${idx}`),
           name: String(p.name || "").trim(),
           address: String(p.address || "").trim(),
           phone: String(p.phone || "").trim(),
+          phone2: p.phone2 || null,
           district: String(p.district?.name || districtName || "").trim(),
           city: String(p.city?.name || cityName).trim(),
           lat: typeof p.location?.latitude === "number" ? p.location.latitude : null,
           lng: typeof p.location?.longitude === "number" ? p.location.longitude : null,
           landmark: p.landmark || p.addressDescription || null,
+          dutyHours: p.dutyHours || null,
+          sourceLabel: chamberRes.sourceName || "Bölge Eczacı Odası Resmi Kaydı",
         }));
       }
     } catch {
@@ -262,20 +314,24 @@ async function fetchSsrPharmaciesWithTimeout(
       });
       const list = eaData.pharmacies || eaData.data || (Array.isArray(eaData) ? eaData : []);
       if (Array.isArray(list) && list.length > 0) {
-        return list.slice(0, 40).map((item: any) => {
+        return list.slice(0, 40).map((item: any, idx: number) => {
           const rawName = String(item.name || item.eczane_adi || "").trim();
           const name = /eczanes[iı]/i.test(rawName) ? rawName : `${rawName} Eczanesi`;
           const lat = Number(item.lat ?? item.latitude ?? NaN);
           const lng = Number(item.lng ?? item.longitude ?? NaN);
           return {
+            id: String(item.id || item.slug || `ssr-ea-${citySlug}-${idx}`),
             name,
             address: String(item.address || item.adres || "").trim(),
             phone: String(item.phone || item.telefon || "").trim(),
+            phone2: null,
             district: String(item.district?.name || item.district || districtName || "").trim(),
             city: String(item.city?.name || item.city || cityName).trim(),
             lat: !isNaN(lat) && lat !== 0 ? lat : null,
             lng: !isNaN(lng) && lng !== 0 ? lng : null,
             landmark: item.landmark || item.adres_tarifi || null,
+            dutyHours: null,
+            sourceLabel: "e-Devlet / TİTCK Resmi Kayıtları",
           };
         });
       }
@@ -428,6 +484,7 @@ function replaceMetaTags(
     hreflangs?: HreflangCluster;
     jsonLdGraph?: unknown[];
     bodyHtml: string;
+    ssrInitialPayload?: { date: string; pharmacies: unknown[] } | null;
   }
 ): string {
   const safeTitle = escapeHtml(opts.title);
@@ -551,6 +608,15 @@ function replaceMetaTags(
     out = out.replace(/<div id="root"><\/div>/i, `<div id="root">${opts.bodyHtml}</div>`);
   }
 
+  if (opts.ssrInitialPayload && opts.ssrInitialPayload.pharmacies.length > 0) {
+    const serialized = JSON.stringify(opts.ssrInitialPayload)
+      .replace(/</g, "\\u003c")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+    const hydrationScript = `<script>window.__SSR_INITIAL_PHARMACIES__=${serialized};</script>`;
+    out = out.replace(/<\/body>/i, `    ${hydrationScript}\n  </body>`);
+  }
+
   return out;
 }
 
@@ -643,25 +709,30 @@ export async function renderSeoHtml(params: {
   const { rawHtml, citiesData } = params;
   const cleanPath = params.pathname.replace(/\/+$/, "") || "/";
 
-  // 1. Homepage (Turkish `/` OR dedicated clean multilingual homepages `/en`, `/de`, `/ru`, `/ar`)
-  const homeLangMatch: SeoLang | null =
-    cleanPath === "/"
-      ? params.queryLang && ["tr", "en", "ar", "ru", "de"].includes(params.queryLang)
-        ? (params.queryLang as SeoLang)
-        : "tr"
-      : cleanPath === "/en"
-      ? "en"
-      : cleanPath === "/de"
-      ? "de"
-      : cleanPath === "/ru"
-      ? "ru"
-      : cleanPath === "/ar"
-      ? "ar"
-      : null;
+  // 1. Homepage OR High-Intent Multilingual Search Landing Pages (`/`, `/en`, `/de`, `/ru`, `/ar`, `/en/pharmacy-near-me`, `/ar/aqrab-saydaliya-munawaba`, etc.)
+  const highIntentLang = isHighIntentHomePath(cleanPath);
+  const homeLangMatch: SeoLang | null = highIntentLang
+    ? highIntentLang
+    : cleanPath === "/"
+    ? params.queryLang && ["tr", "en", "ar", "ru", "de"].includes(params.queryLang)
+      ? (params.queryLang as SeoLang)
+      : "tr"
+    : cleanPath === "/en"
+    ? "en"
+    : cleanPath === "/de"
+    ? "de"
+    : cleanPath === "/ru"
+    ? "ru"
+    : cleanPath === "/ar"
+    ? "ar"
+    : null;
 
   if (homeLangMatch) {
     const lang = homeLangMatch;
     const todayLabel = formatTodayForLang(lang);
+    const todayIso = new Date().toISOString().split("T")[0];
+    const ssrHomePharmacies = await fetchSsrPharmaciesWithTimeout("İstanbul", "istanbul", undefined, 1200);
+
     const homeCopy: Record<SeoLang, { title: string; desc: string; h1: string }> = {
       tr: {
         title: "Nöbetçi Eczane – En Yakın 7/24 Açık Eczane | Nöbetçi Eczanem",
@@ -669,9 +740,9 @@ export async function renderSeoHtml(params: {
         h1: "Nöbetçi Eczane – Türkiye 81 İl ve 973 İlçe Canlı Liste",
       },
       en: {
-        title: "Pharmacy Open Now in Turkey – 24 Hour Turkey Pharmacies",
-        desc: "Find a verified 24 hour pharmacy open now (Nöbetçi Eczane) across Turkey pharmacies: Istanbul, Antalya, Alanya, Bodrum, Izmir & all 81 provinces with live GPS map.",
-        h1: "24 Hour Pharmacy Open Now in Turkey – Official Turkey Pharmacies Map",
+        title: "Pharmacy Near Me Open Now in Turkey – 24 Hour Pharmacy",
+        desc: "Find a verified pharmacy near me open now (24 hour pharmacy / pharmacy on duty) across Turkey: Istanbul, Antalya, Alanya, Bodrum, Izmir & all 81 provinces with live GPS.",
+        h1: "Pharmacy Near Me & 24 Hour Pharmacy Open Now in Turkey (Nöbetçi Eczane)",
       },
       de: {
         title: "Notdienst-Apotheke Türkei (Nöbetçi Eczane) – 24h Karte",
@@ -684,14 +755,43 @@ export async function renderSeoHtml(params: {
         h1: "Дежурные круглосуточные аптеки в Турции 24/7 (Nöbetçi Eczane)",
       },
       ar: {
-        title: "صيدليات تركيا اون لاين | صيدلية مناوبة مفتوحة الآن 24 ساعة",
-        desc: "دليل صيدليات تركيا اون لاين الرسمي: ابحث عن أقرب صيدلية مناوبة مفتوحة الآن 24 ساعة في إسطنبول، أنطاليا Kepez، بورصة، طرابزون، صبنجة، يلوا وجميع ولايات تركيا الـ 81.",
-        h1: "صيدليات تركيا اون لاين – أقرب صيدلية مناوبة مفتوحة الآن 24 ساعة",
+        title: "أقرب صيدلية مناوبة من موقعي الآن | صيدليات تركيا اون لاين 24 ساعة",
+        desc: "ابحث عن أقرب صيدلية مناوبة من موقعي الآن مفتوحة 24 ساعة في تركيا: إسطنبول، أنطاليا Kepez، الصيدليات المناوبة في أورفا اليوم، بورصة، طرابزون، صبنجة ويلوا.",
+        h1: "أقرب صيدلية مناوبة من موقعي الآن – الصيدلية المناوبة اليوم في تركيا",
       },
     };
 
-    const meta = homeCopy[lang];
-    const canonicalUrl = `${SITE_ORIGIN}${LANG_HOME_PATHS[lang]}`;
+    const HIGH_INTENT_META_OVERRIDES: Record<string, { title: string; desc: string; h1: string }> = {
+      "/en/pharmacy-near-me": {
+        title: "Pharmacy Near Me Open Now in Turkey – Live 24 Hour Map",
+        desc: "Find the closest pharmacy near me open right now across all 81 provinces of Turkey with instant GPS sorting, phone numbers, and directions.",
+        h1: "Pharmacy Near Me Open Now – Live GPS Duty Pharmacies in Turkey",
+      },
+      "/en/24-hour-pharmacy": {
+        title: "24 Hour Pharmacy Open Now in Turkey (Nöbetçi Eczane)",
+        desc: "Official 24 hour pharmacy list in Turkey open overnight and on Sundays (Nöbetçi Eczane) in Istanbul, Antalya, Izmir, Ankara, Alanya & Bodrum.",
+        h1: "24 Hour Pharmacy Open Now in Turkey – Verified Overnight Duty List",
+      },
+      "/en/pharmacy-on-duty-near-me": {
+        title: "Pharmacy on Duty Near Me – 24/7 Open Turkey Pharmacies",
+        desc: "Locate the nearest verified pharmacy on duty near me (Nöbetçi Eczane) anywhere in Turkey with real-time distances and one-tap Google Maps directions.",
+        h1: "Pharmacy on Duty Near Me – Verified 24/7 Turkey Duty Pharmacies",
+      },
+      "/ar/aqrab-saydaliya-munawaba": {
+        title: "أقرب صيدلية مناوبة من موقعي الآن – مفتوحة 24 ساعة في تركيا",
+        desc: "خدمة تحديد الموقع الفوري لإيجاد أقرب صيدلية مناوبة مفتوحة الآن بالقرب من موقعي في إسطنبول، أورفا، أنطاليا، بورصة، طرابزون وجميع ولايات تركيا.",
+        h1: "أقرب صيدلية مناوبة من موقعي الآن – صيدلية مناوبة مفتوحة 24 ساعة",
+      },
+      "/ar/saydaliya-munawaba": {
+        title: "صيدلية مناوبة مفتوحة الآن بالقرب من موقعي اليوم – تركيا",
+        desc: "دليل الصيدلية المناوبة اليوم في تركيا: الصيدليات المناوبة في أورفا، إسطنبول، أنطاليا، غازي عنتاب، بورصة وطرابزون مع خريطة مباشرة.",
+        h1: "الصيدلية المناوبة اليوم – صيدلية مناوبة مفتوحة الآن بالقرب من موقعي",
+      },
+    };
+
+    const meta = HIGH_INTENT_META_OVERRIDES[cleanPath] || homeCopy[lang];
+    const canonicalPath = highIntentLang ? cleanPath : LANG_HOME_PATHS[lang];
+    const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
     const hreflangs: HreflangCluster = {
       tr: `${SITE_ORIGIN}/`,
       en: `${SITE_ORIGIN}/en`,
@@ -710,11 +810,72 @@ export async function renderSeoHtml(params: {
       })
       .join("");
 
+    const homeFaqs: Array<{ q: string; a: string }> =
+      lang === "ar"
+        ? [
+            {
+              q: "كيف أجد أقرب صيدلية مناوبة من موقعي الآن مفتوحة 24 ساعة في تركيا؟",
+              a: "افتح Nöbetçi Eczanem وفعّل إذن الموقع لعرض أقرب صيدلية مناوبة بالقرب من موقعك مفتوحة الآن مع المسافة والاتصال المباشر واتجاهات خرائط جوجل.",
+            },
+            {
+              q: "أين أجد الصيدليات المناوبة في أورفا اليوم وإسطنبول وأنطاليا؟",
+              a: "يمكنك اختيار الولاية مباشرة مثل أورفا (Şanlıurfa) أو إسطنبول أو أنطاليا لمعرفة الصيدلية المناوبة اليوم 24 ساعة مع التحديث اليومي الرسمي.",
+            },
+          ]
+        : lang === "en"
+        ? [
+            {
+              q: "How do I find a 24 hour pharmacy or pharmacy on duty near me in Turkey?",
+              a: "Nöbetçi Eczanem automatically locates the closest open 24-hour duty pharmacies (Nöbetçi Eczane) near you with distance sorting, phone numbers, and Google Maps directions.",
+            },
+            {
+              q: "What is the equivalent of Tylenol in Turkey?",
+              a: "Ask any Turkish pharmacy for Parol 500mg or Minoset (Paracetamol / Acetaminophen). Both are sold over the counter without a prescription.",
+            },
+          ]
+        : [];
+
+    const homeGraph: unknown[] = [];
+    if (homeFaqs.length > 0) {
+      homeGraph.push({
+        "@type": "FAQPage",
+        mainEntity: homeFaqs.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
+      });
+    }
+    if (ssrHomePharmacies.length > 0) {
+      homeGraph.push({
+        "@type": "ItemList",
+        name: meta.h1,
+        numberOfItems: ssrHomePharmacies.length,
+        itemListElement: ssrHomePharmacies.slice(0, 15).map((p, idx) => ({
+          "@type": "ListItem",
+          position: idx + 1,
+          item: {
+            "@type": "Pharmacy",
+            name: p.name,
+            telephone: p.phone || undefined,
+            address: {
+              "@type": "PostalAddress",
+              streetAddress: p.address,
+              addressLocality: p.district || "İstanbul",
+              addressRegion: p.city || "İstanbul",
+              addressCountry: "TR",
+            },
+          },
+        })),
+      });
+    }
+
     const bodyHtml = `<main>
       <header>${buildCoreNavHtml(lang)}</header>
       <h1>${escapeHtml(meta.h1)}</h1>
       <p>${escapeHtml(meta.desc)}</p>
-      <p>${escapeHtml(todayLabel)} · <a href="${TOURIST_GUIDE_PATHS[lang]}">Turkey Pharmacy & Medicine Equivalents Guide</a></p>
+      <p>${escapeHtml(todayLabel)} · <a href="${TOURIST_GUIDE_PATHS[lang]}">Turkey Pharmacy &amp; Medicine Equivalents Guide (Tylenol / Parol)</a> · <a href="/ar/sanliurfa-saydaliya-munawaba">الصيدليات المناوبة في أورفا</a></p>
+      ${buildPharmacyListHtml(ssrHomePharmacies.slice(0, 15), "İstanbul", todayLabel, lang)}
       <section><ul>${topDistrictsHtml}</ul></section>
       ${buildCityLinksHtml(citiesData, lang)}
     </main>`;
@@ -727,7 +888,15 @@ export async function renderSeoHtml(params: {
         canonicalUrl,
         lang,
         hreflangs,
+        jsonLdGraph: homeGraph.length > 0 ? homeGraph : undefined,
         bodyHtml,
+        ssrInitialPayload:
+          ssrHomePharmacies.length > 0
+            ? {
+                date: todayIso,
+                pharmacies: toClientRawPharmacies(ssrHomePharmacies, "İstanbul", todayIso),
+              }
+            : null,
       }),
     };
   }
@@ -862,8 +1031,18 @@ export async function renderSeoHtml(params: {
         lead: "تعرف على أسماء بدائل الأدوية الشهيرة في الصيدليات التركية وقواعد صرف المضادات الحيوية والوصول لأقرب صيدلية مناوبة.",
       },
     };
-    const m = guideMeta[guideLang];
-    const canonicalUrl = `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[guideLang]}`;
+    const isTylenolPage = cleanPath === "/en/tylenol-in-turkey";
+    const m = isTylenolPage
+      ? {
+          title: "Tylenol in Turkey: What to Ask For (Parol 500mg & Minoset)",
+          desc: "Looking for Tylenol in Turkey? Ask any Turkish pharmacy (Eczane) for Parol 500mg or Minoset (Paracetamol / Acetaminophen). Sold over-the-counter without prescription.",
+          h1: "Tylenol in Turkey — Exact Pharmacy Equivalents (Parol & Minoset)",
+          lead: "In Turkey, Tylenol (Acetaminophen / Paracetamol) is sold over-the-counter at every pharmacy (Eczane) under Parol 500mg, Minoset, and Calpol (children's syrup).",
+        }
+      : guideMeta[guideLang];
+    const canonicalUrl = isTylenolPage
+      ? `${SITE_ORIGIN}/en/tylenol-in-turkey`
+      : `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[guideLang]}`;
     const hreflangs: HreflangCluster = {
       tr: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.tr}`,
       en: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS.en}`,
@@ -900,6 +1079,18 @@ export async function renderSeoHtml(params: {
       {
         "@type": "FAQPage",
         mainEntity: [
+          ...(isTylenolPage || guideLang === "en"
+            ? [
+                {
+                  "@type": "Question",
+                  name: "What is Tylenol called in Turkey and is it available without a prescription?",
+                  acceptedAnswer: {
+                    "@type": "Answer",
+                    text: "Tylenol (Paracetamol / Acetaminophen) is called Parol 500mg or Minoset in Turkey, and it is sold over-the-counter without a prescription at any Eczane.",
+                  },
+                },
+              ]
+            : []),
           {
             "@type": "Question",
             name:
@@ -1205,6 +1396,13 @@ export function generateDynamicSitemapXml(citiesData: CityRecord[]): string {
     { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-izmir`, changefreq: "hourly", priority: "0.88" },
     { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-bursa`, changefreq: "hourly", priority: "0.88" },
     { loc: `${SITE_ORIGIN}/fr/pharmacie-de-garde-bodrum`, changefreq: "hourly", priority: "0.88" },
+    // High-intent GSC English & Arabic query hubs
+    ...Object.keys(HIGH_INTENT_HOME_PATHS).map((p) => ({
+      loc: `${SITE_ORIGIN}${p}`,
+      changefreq: "hourly",
+      priority: "0.95",
+    })),
+    { loc: `${SITE_ORIGIN}/en/tylenol-in-turkey`, changefreq: "weekly", priority: "0.92" },
     // Multilingual Tourist Pharmacy & Medicine Equivalents Guides
     ...ALL_SEO_LANGS.map((l) => ({
       loc: `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[l]}`,

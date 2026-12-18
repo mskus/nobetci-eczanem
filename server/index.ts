@@ -17,10 +17,12 @@ import {
 } from "./services/rapidApi.js";
 import { getQuotaSummary } from "./services/quotaService.js";
 import { getCache, setCache } from "./services/cacheService.js";
+import crypto from "crypto";
 import { TURKEY_DISTRICTS, toTurkishSlug } from "../shared/turkeyDistricts.js";
 import {
   ALL_SEO_LANGS,
   FOREIGN_SEO_LANGS,
+  HIGH_INTENT_HOME_PATHS,
   TOURIST_DISTRICTS,
   TOURIST_LANDMARKS,
   buildLandmarkPath,
@@ -56,6 +58,7 @@ import {
   recordSessionEvent,
   getAnalyticsReport,
   clearAnalyticsStore,
+  hydrateRuntimeConfigsFromFirestoreRest,
   type MobilePlatformTag,
 } from "./services/adminService.js";
 import {
@@ -93,7 +96,9 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.set("trust proxy", 1);
   app.use(express.json({ limit: "2mb" }));
+  await hydrateRuntimeConfigsFromFirestoreRest();
   startMobileDutyShiftWatcher();
 
   // Baseline security headers (iframe-safe — no X-Frame-Options)
@@ -284,6 +289,14 @@ async function startServer() {
         "mersin",
         "sakarya",
         "kocaeli",
+        "sanliurfa",
+        "mardin",
+        "diyarbakir",
+        "van",
+        "erzurum",
+        "malatya",
+        "kahramanmaras",
+        "afyonkarahisar",
       ];
       const urls = [
         `${SITE_ORIGIN}/`,
@@ -291,6 +304,8 @@ async function startServer() {
         `${SITE_ORIGIN}/de`,
         `${SITE_ORIGIN}/ru`,
         `${SITE_ORIGIN}/ar`,
+        ...Object.keys(HIGH_INTENT_HOME_PATHS).map((p) => `${SITE_ORIGIN}${p}`),
+        `${SITE_ORIGIN}/en/tylenol-in-turkey`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-istanbul`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-turquie`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-antalya`,
@@ -311,7 +326,7 @@ async function startServer() {
           `${SITE_ORIGIN}/ru/${s}-dezhurnaya-apteka`,
           `${SITE_ORIGIN}/ar/${s}-saydaliya-munawaba`,
         ]),
-        // Priority tourist districts including Antalya Kepez (AR/EN/DE/RU)
+        // Priority tourist districts including Antalya Kepez (AR/EN/DE/RU) and Urfa
         ...TOURIST_DISTRICTS.flatMap((d) =>
           FOREIGN_SEO_LANGS.map(
             (lng) => `${SITE_ORIGIN}${buildLocalizedAreaPath(lng, d.citySlug, d.districtSlug)}`
@@ -324,7 +339,8 @@ async function startServer() {
       const result = await submitIndexNowUrls(urls);
       res.json({ success: result.ok, ...result });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message || "IndexNow bildirimi başarısız" });
+      console.error("IndexNow ping error:", err?.message || err);
+      res.status(500).json({ success: false, error: "IndexNow bildirimi başarısız oldu." });
     }
   });
 
@@ -336,7 +352,8 @@ async function startServer() {
       const summary = getQuotaSummary();
       res.json({ success: true, quota: summary });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("Quota summary error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Kota bilgisi okunamadı." });
     }
   });
 
@@ -1331,9 +1348,10 @@ async function startServer() {
       res.setHeader("Cache-Control", "public, max-age=1800");
       return res.json({ success: true, ...result });
     } catch (err: any) {
+      console.error("Medicines catalog error:", err?.message || err);
       return res.status(500).json({
         success: false,
-        error: err?.message || "İlaç kataloğu yüklenemedi.",
+        error: "İlaç kataloğu yüklenemedi.",
       });
     }
   });
@@ -1341,9 +1359,16 @@ async function startServer() {
   // --- Mobile App Auto-Sync & Remote Config Infrastructure (/api/mobile/v1/*) ---
 
   const resolveRequestOrigin = (req: express.Request) => {
-    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0];
-    const host = req.get("host");
-    return host ? `${proto}://${host}` : SITE_ORIGIN;
+    const rawProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    const proto = rawProto === "http" ? "http" : "https";
+    const host = String(req.get("host") || "").trim();
+    if (!host || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) {
+      return SITE_ORIGIN;
+    }
+    return `${proto}://${host}`;
   };
 
   // M1. Bootstrap & Remote Config (ETag + 304 Not Modified)
@@ -1458,16 +1483,23 @@ async function startServer() {
     });
   });
 
-  // M5. Webhook / Admin Push Trigger (broadcasts immediate sync event to all connected mobile apps)
+  // M5. Webhook / Admin Push Trigger (strictly protected via Admin Bearer token OR configured webhook secret)
   app.post("/api/mobile/v1/notify-update", async (req, res) => {
-    const configuredSecret = process.env.MOBILE_SYNC_WEBHOOK_SECRET;
+    const adminPayload = verifyAdminSessionToken(extractBearerToken(req));
+    const configuredSecret = process.env.MOBILE_SYNC_WEBHOOK_SECRET?.trim();
+    let webhookAuthorized = false;
+
     if (configuredSecret) {
-      const provided = String(req.headers["x-sync-secret"] || req.body?.secret || "");
-      if (provided !== configuredSecret) {
-        return res.status(401).json({ success: false, error: "Geçersiz senkronizasyon anahtarı." });
-      }
+      const provided = String(req.headers["x-sync-secret"] || "");
+      const a = crypto.createHash("sha256").update(provided).digest();
+      const b = crypto.createHash("sha256").update(configuredSecret).digest();
+      webhookAuthorized = provided.length > 0 && crypto.timingSafeEqual(a, b);
     }
-    const reason = typeof req.body?.reason === "string" ? req.body.reason : "website-updated";
+
+    if (!adminPayload && !webhookAuthorized) {
+      return res.status(401).json({ success: false, error: "Yetkisiz senkronizasyon isteği." });
+    }
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.slice(0, 80) : "website-updated";
     const validModules: MobileSyncModule[] = [
       "cities",
       "pharmacies",
@@ -1649,12 +1681,16 @@ async function startServer() {
 
   // 9. EczaneAdresi: /eczane/:slug
   app.get("/api/eczaneadresi/eczane/:slug", async (req, res) => {
-    const slug = req.params.slug;
+    const slug = String(req.params.slug || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(slug)) {
+      return res.status(400).json({ success: false, error: "Geçersiz eczane kimliği." });
+    }
     try {
       const data = await getEczaneAdresiDetail(slug);
       res.json({ success: true, ...data });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message || "Eczane detayı alınamadı" });
+      console.error("EczaneAdresi detail error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Eczane detayı alınamadı." });
     }
   });
 
@@ -1813,7 +1849,8 @@ async function startServer() {
       }
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("Analytics track error:", err?.message || err);
+      res.status(500).json({ success: false, error: "İstatistik kaydedilemedi." });
     }
   });
 
@@ -1823,7 +1860,8 @@ async function startServer() {
       const report = getAnalyticsReport();
       res.json({ success: true, data: report });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("Admin analytics error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Analitik veriler okunamadı." });
     }
   });
 
@@ -1833,7 +1871,8 @@ async function startServer() {
       clearAnalyticsStore();
       res.json({ success: true, data: getAnalyticsReport() });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("Clear analytics error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Analitik veriler sıfırlanamadı." });
     }
   });
 
@@ -1855,7 +1894,8 @@ async function startServer() {
       });
       res.json({ success: true, data: saved });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("Contact form error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Mesaj kaydedilemedi." });
     }
   });
 
@@ -1907,7 +1947,8 @@ async function startServer() {
         },
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("AdSense public read error:", err?.message || err);
+      res.status(500).json({ success: false, error: "AdSense ayarları okunamadı." });
     }
   });
 
@@ -1917,7 +1958,8 @@ async function startServer() {
       const updated = saveAdSenseConfig(req.body || {});
       res.json({ success: true, data: updated, adsTxt: buildAdsTxtContent(updated) });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error("AdSense save error:", err?.message || err);
+      res.status(500).json({ success: false, error: "AdSense ayarları kaydedilemedi." });
     }
   });
 
@@ -1994,6 +2036,7 @@ async function startServer() {
       return res.status(404).json({ success: false, error: "Dosya sunucuda mevcut değil." });
     }
     const safeDownloadName = record.originalName.replace(/["\r\n]/g, "_");
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Type", "application/octet-stream");
     res.setHeader(

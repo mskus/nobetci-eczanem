@@ -4,6 +4,7 @@ import {
   TOURIST_GUIDE_PATHS,
   buildLocalizedAreaPath,
   detectLangFromPathname,
+  isHighIntentHomePath,
   isTouristGuidePath,
   parseLocalizedAreaPath,
 } from "@shared/internationalSeo";
@@ -189,6 +190,8 @@ export interface UITranslations {
   showDutyPharmaciesBtn: string;
   locationListedStatus: string;
   locationFallbackStatus: string;
+  locationNotSortedTitle: string;
+  locationManualAreaStatus: string;
   refreshGpsBtn: string;
   sortedByNearestBadge: string;
   allDistrictsText: string;
@@ -249,8 +252,10 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     allDistrictsOption: "Tüm İlçeler",
     showDutyPharmaciesBtn: "Nöbetçi Eczaneleri Göster",
     locationListedStatus: "Konuma göre listelendi.",
-    locationFallbackStatus: "Konum bilgisi alınamadı, elle adres giriniz.",
-    refreshGpsBtn: "GPS Yenile",
+    locationFallbackStatus: "Konum bilgisi alınamadı — varsayılan / seçili bölge listeleniyor.",
+    locationNotSortedTitle: "DİKKAT: Konuma göre listelenmedi",
+    locationManualAreaStatus: "Cihaz konum izni aktif değil veya manuel bölge seçildi. Size en yakın nöbetçi eczaneleri görmek için GPS izni verin.",
+    refreshGpsBtn: "GPS Konumumu Kullan",
     sortedByNearestBadge: "En yakından en uzağa göre sıralandı",
     allDistrictsText: "TÜM İLÇELER",
     dutyPharmaciesHeading: "Nöbetçi Eczaneler",
@@ -343,8 +348,10 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     allDistrictsOption: "All Districts",
     showDutyPharmaciesBtn: "Show Pharmacies on Duty",
     locationListedStatus: "Sorted by your GPS location.",
-    locationFallbackStatus: "Location unavailable, please select city manually.",
-    refreshGpsBtn: "Refresh GPS",
+    locationFallbackStatus: "GPS location unavailable — showing default / selected city.",
+    locationNotSortedTitle: "WARNING: Not sorted by your GPS location",
+    locationManualAreaStatus: "Location access is off or a manual city was chosen. Enable GPS to rank closest open pharmacies to you.",
+    refreshGpsBtn: "Use My GPS",
     sortedByNearestBadge: "Sorted from nearest to farthest",
     allDistrictsText: "ALL DISTRICTS",
     dutyPharmaciesHeading: "Pharmacies on Duty (Open 24/7)",
@@ -437,8 +444,10 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     allDistrictsOption: "جميع المناطق",
     showDutyPharmaciesBtn: "عرض الصيدليات المناوبة المفتوحة",
     locationListedStatus: "تم الترتيب حسب موقعك الحالي.",
-    locationFallbackStatus: "تعذر تحديد الموقع، يرجى اختيار المدينة يدوياً.",
-    refreshGpsBtn: "تحديث الموقع",
+    locationFallbackStatus: "تعذر تحديد موقع GPS — يتم عرض المدينة المحددة أو الافتراضية.",
+    locationNotSortedTitle: "تنبيه: القائمة غير مرتبة حسب موقعك الحالي",
+    locationManualAreaStatus: "إذن الموقع غير مفعل أو تم اختيار المدينة يدوياً. اضغط لتفعيل GPS وعرض أقرب صيدلية مناوبة لموقعك.",
+    refreshGpsBtn: "تفعيل موقعي GPS",
     sortedByNearestBadge: "مرتبة من الأقرب إلى الأبعد",
     allDistrictsText: "جميع المناطق",
     dutyPharmaciesHeading: "الصيدليات المناوبة المفتوحة (24 ساعة)",
@@ -531,8 +540,10 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     allDistrictsOption: "Все районы",
     showDutyPharmaciesBtn: "Показать дежурные аптеки",
     locationListedStatus: "Отсортировано по вашей геопозиции.",
-    locationFallbackStatus: "Геопозиция недоступна, выберите адрес вручную.",
-    refreshGpsBtn: "Обновить GPS",
+    locationFallbackStatus: "Доступ к GPS отсутствует — показан выбранный или стандартный регион.",
+    locationNotSortedTitle: "ВНИМАНИЕ: Список не отсортирован по GPS",
+    locationManualAreaStatus: "Геолокация отключена или регион выбран вручную. Нажмите кнопку, чтобы найти ближайшие к вам аптеки.",
+    refreshGpsBtn: "Включить GPS",
     sortedByNearestBadge: "От ближайшей к самой дальней",
     allDistrictsText: "ВСЕ РАЙОНЫ",
     dutyPharmaciesHeading: "Дежурные аптеки (Открыто 24/7)",
@@ -625,8 +636,10 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     allDistrictsOption: "Alle Bezirke",
     showDutyPharmaciesBtn: "Notdienst-Apotheken anzeigen",
     locationListedStatus: "Nach Ihrem GPS-Standort sortiert.",
-    locationFallbackStatus: "Standort nicht verfügbar, bitte Stadt manuell wählen.",
-    refreshGpsBtn: "GPS aktualisieren",
+    locationFallbackStatus: "GPS nicht verfügbar — ausgewählte oder Standard-Region wird angezeigt.",
+    locationNotSortedTitle: "ACHTUNG: Nicht nach Ihrem GPS-Standort sortiert",
+    locationManualAreaStatus: "Standortfreigabe fehlt oder Stadt manuell gewählt. Aktivieren Sie GPS für die nächstgelegenen Apotheken.",
+    refreshGpsBtn: "Mein GPS nutzen",
     sortedByNearestBadge: "Von der nächstgelegenen zur entferntesten sortiert",
     allDistrictsText: "ALLE BEZIRKE",
     dutyPharmaciesHeading: "Notdienst-Apotheken (24h geöffnet)",
@@ -827,8 +840,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
       let targetPath: string | null = null;
 
-      // 1. Homepage switch (/ <-> /en <-> /de <-> /ru <-> /ar)
-      if (["/", "/en", "/de", "/ru", "/ar"].includes(currentPath)) {
+      // 1. Homepage switch (/ <-> /en <-> /de <-> /ru <-> /ar) or high-intent home aliases
+      if (["/", "/en", "/de", "/ru", "/ar"].includes(currentPath) || isHighIntentHomePath(currentPath)) {
         targetPath = LANG_HOME_PATHS[newLang];
       }
       // 2. Tourist Medicine Guide switch

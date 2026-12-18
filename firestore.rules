@@ -1,0 +1,285 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Default-Deny Safety Net ---
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          request.auth.token.email == 'msafakkus@gmail.com' &&
+          request.auth.token.email_verified == true
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidShortText(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidHttpUrl(val) {
+      return val is string && val.size() >= 8 && val.size() <= 500 && val.matches('^https?://.+');
+    }
+
+    function isValidOptionalHttpUrl(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^https?://.+'));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidAnalyticsSession(data) {
+      return data.keys().hasAll(['sessionId', 'page', 'deviceType', 'durationSeconds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'sessionId', 'page', 'city', 'district', 'deviceType', 'browser', 'os',
+          'durationSeconds', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.sessionId)
+        && isValidShortText(data.page, 1, 200)
+        && (!('city' in data) || isValidShortText(data.city, 0, 60))
+        && (!('district' in data) || isValidShortText(data.district, 0, 60))
+        && data.deviceType in ['mobile', 'desktop', 'tablet']
+        && (!('browser' in data) || isValidShortText(data.browser, 0, 40))
+        && (!('os' in data) || isValidShortText(data.os, 0, 40))
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 86400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlotConfig(slot) {
+      return slot is map
+        && slot.keys().hasAll(['enabled', 'slotId'])
+        && slot.keys().hasOnly(['enabled', 'slotId'])
+        && slot.enabled is bool
+        && slot.slotId is string
+        && slot.slotId.size() <= 20
+        && (slot.slotId == '' || slot.slotId.matches('^[0-9]+$'));
+    }
+
+    function isValidAdSenseSetting(data) {
+      return data.keys().hasAll([
+          'settingType', 'adsenseEnabled', 'publisherId', 'autoAdsEnabled',
+          'adsTxtCustom', 'headerScripts', 'bodyScripts', 'slots', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'settingType', 'adsenseEnabled', 'publisherId', 'autoAdsEnabled',
+          'adsTxtCustom', 'headerScripts', 'bodyScripts', 'slots', 'updatedAt'
+        ])
+        && data.settingType == 'adsense'
+        && data.adsenseEnabled is bool
+        && data.publisherId is string
+        && data.publisherId.size() <= 40
+        && (data.publisherId == '' || data.publisherId.matches('^ca-pub-[0-9]{10,20}$'))
+        && data.autoAdsEnabled is bool
+        && data.adsTxtCustom is string && data.adsTxtCustom.size() <= 4000
+        && data.headerScripts is string && data.headerScripts.size() <= 4000
+        && data.bodyScripts is string && data.bodyScripts.size() <= 2000
+        && data.slots is map
+        && data.slots.keys().hasAll(['topBanner', 'inlineList', 'mobileSticky', 'sidebarRail'])
+        && data.slots.keys().hasOnly(['topBanner', 'inlineList', 'mobileSticky', 'sidebarRail'])
+        && isValidSlotConfig(data.slots.topBanner)
+        && isValidSlotConfig(data.slots.inlineList)
+        && isValidSlotConfig(data.slots.mobileSticky)
+        && isValidSlotConfig(data.slots.sidebarRail)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMobileAppSetting(data) {
+      return data.keys().hasAll([
+          'settingType', 'appName', 'latestVersion', 'releaseNotes',
+          'showDownloadBanner', 'androidPlayUrl', 'iosAppStoreUrl', 'directApkUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'settingType', 'appName', 'latestVersion', 'releaseNotes',
+          'showDownloadBanner', 'androidPlayUrl', 'iosAppStoreUrl', 'directApkUrl', 'updatedAt'
+        ])
+        && data.settingType == 'mobile_app'
+        && isValidShortText(data.appName, 1, 80)
+        && isValidShortText(data.latestVersion, 0, 32)
+        && isValidShortText(data.releaseNotes, 0, 2000)
+        && data.showDownloadBanner is bool
+        && isValidOptionalHttpUrl(data.androidPlayUrl)
+        && isValidOptionalHttpUrl(data.iosAppStoreUrl)
+        && isValidOptionalHttpUrl(data.directApkUrl)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSetting(data, settingId) {
+      return (settingId == 'adsense_config' && isValidAdSenseSetting(data))
+        || (settingId == 'mobile_app_config' && isValidMobileAppSetting(data));
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'email', 'phone', 'subject', 'message', 'isRead', 'createdAt'])
+        && isValidId(data.id)
+        && isValidShortText(data.name, 1, 120)
+        && isValidShortText(data.email, 3, 160)
+        && (!('phone' in data) || isValidShortText(data.phone, 0, 40))
+        && isValidShortText(data.subject, 1, 160)
+        && isValidShortText(data.message, 1, 4000)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMobileLink(data) {
+      return data.keys().hasAll(['id', 'title', 'url', 'platform', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'url', 'platform', 'description', 'createdAt'])
+        && isValidId(data.id)
+        && isValidShortText(data.title, 1, 100)
+        && isValidHttpUrl(data.url)
+        && data.platform in ['android', 'ios', 'web', 'all', 'other']
+        && (!('description' in data) || isValidShortText(data.description, 0, 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMobileFileMeta(data) {
+      return data.keys().hasAll(['id', 'originalName', 'platform', 'sizeBytes', 'downloadPath', 'uploadedAt'])
+        && data.keys().hasOnly([
+          'id', 'originalName', 'platform', 'version', 'notes', 'sizeBytes', 'downloadPath', 'uploadedAt'
+        ])
+        && isValidId(data.id)
+        && isValidShortText(data.originalName, 1, 140)
+        && data.platform in ['android', 'ios', 'web', 'all', 'other']
+        && (!('version' in data) || isValidShortText(data.version, 0, 32))
+        && (!('notes' in data) || isValidShortText(data.notes, 0, 300))
+        && data.sizeBytes is int
+        && data.sizeBytes > 0
+        && data.sizeBytes <= 52428800
+        && data.downloadPath is string
+        && data.downloadPath.size() <= 200
+        && data.downloadPath.matches('^/api/mobile/files/[a-zA-Z0-9_\\-]+$')
+        && data.uploadedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Visitor Sessions & Analytics Logs
+    match /analytics_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isAdmin();
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 500;
+
+      allow create: if isValidId(sessionId)
+        && isValidAnalyticsSession(incoming())
+        && incoming().sessionId == sessionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sessionId)
+        && isValidAnalyticsSession(incoming())
+        && incoming().sessionId == existing().sessionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().durationSeconds >= existing().durationSeconds
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'page', 'city', 'district', 'durationSeconds', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // 2. Public Site Settings (AdSense & Mobile App Download Config)
+    match /site_settings/{settingId} {
+      allow get: if settingId in ['adsense_config', 'mobile_app_config'];
+      allow list: if false;
+
+      allow create: if isValidId(settingId)
+        && isValidSiteSetting(incoming(), settingId)
+        && isAdmin()
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(settingId)
+        && isValidSiteSetting(incoming(), settingId)
+        && isAdmin()
+        && incoming().settingType == existing().settingType
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 3. Contact Messages (PII Isolated - Admin Only Read)
+    match /contact_messages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 200;
+
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().id == messageId
+        && incoming().isRead == false
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // 4. Mobile App Distribution Links
+    match /mobile_links/{linkId} {
+      allow get: if isValidId(linkId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isValidId(linkId)
+        && isValidMobileLink(incoming())
+        && isAdmin()
+        && incoming().id == linkId
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(linkId)
+        && isValidMobileLink(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'platform', 'description']);
+
+      allow delete: if isValidId(linkId) && isAdmin();
+    }
+
+    // 5. Mobile App Uploaded File Metadata
+    match /mobile_files/{fileId} {
+      allow get: if isValidId(fileId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isValidId(fileId)
+        && isValidMobileFileMeta(incoming())
+        && isAdmin()
+        && incoming().id == fileId
+        && incoming().uploadedAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(fileId) && isAdmin();
+    }
+
+    // 6. Admin Users Directory (Locked Client Writes)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

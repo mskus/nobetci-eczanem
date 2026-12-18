@@ -1,10 +1,16 @@
 import { getCache, setCache } from "./cacheService.js";
 
-const DEFAULT_RAPIDAPI_KEY = "a7e24c58b0msh77c82b128b6c4cbp13426bjsne993e2a38a66";
 const RAPIDAPI_HOST = "nobetcieczane.p.rapidapi.com";
 
 function getApiKey(): string {
-  return process.env.RAPIDAPI_KEY || DEFAULT_RAPIDAPI_KEY;
+  const key = process.env.RAPIDAPI_KEY?.trim();
+  if (!key) {
+    throw {
+      status: 503,
+      message: "RAPIDAPI_KEY ortam değişkeni tanımlı değil.",
+    };
+  }
+  return key;
 }
 
 /**

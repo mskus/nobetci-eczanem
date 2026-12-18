@@ -1057,3 +1057,130 @@ export function getAnalyticsReport(): AnalyticsSummary {
     recentSessions: sessions.slice(0, 50),
   };
 }
+
+// --- 6. Startup Hydration from Firebase Firestore Public REST API ---
+function decodeFirestoreValue(val: any): any {
+  if (!val || typeof val !== "object") return undefined;
+  if ("stringValue" in val) return String(val.stringValue);
+  if ("booleanValue" in val) return Boolean(val.booleanValue);
+  if ("integerValue" in val) return Number(val.integerValue);
+  if ("doubleValue" in val) return Number(val.doubleValue);
+  if ("timestampValue" in val) return String(val.timestampValue);
+  if ("mapValue" in val) {
+    const out: Record<string, any> = {};
+    const fields = val.mapValue?.fields || {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreValue(v);
+    }
+    return out;
+  }
+  if ("arrayValue" in val) {
+    const arr = val.arrayValue?.values || [];
+    return arr.map(decodeFirestoreValue);
+  }
+  return undefined;
+}
+
+function decodeFirestoreFields(fields: Record<string, any> | undefined): Record<string, any> {
+  const out: Record<string, any> = {};
+  if (!fields) return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
+export async function hydrateRuntimeConfigsFromFirestoreRest(): Promise<void> {
+  try {
+    const cfgPath = path.resolve(process.cwd(), "firebase-applet-config.json");
+    if (!fs.existsSync(cfgPath)) return;
+    const fbCfg = JSON.parse(fs.readFileSync(cfgPath, "utf-8")) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+      apiKey?: string;
+    };
+    const projectId = String(fbCfg.projectId || "").trim();
+    const databaseId = String(fbCfg.firestoreDatabaseId || "(default)").trim();
+    const apiKey = String(fbCfg.apiKey || "").trim();
+    if (!projectId || !apiKey) return;
+
+    const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents`;
+
+    const fetchDoc = async (docPath: string) => {
+      const res = await fetch(`${baseDocUrl}/${docPath}?key=${encodeURIComponent(apiKey)}`, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { fields?: Record<string, any> };
+      return json?.fields ? decodeFirestoreFields(json.fields) : null;
+    };
+
+    const [adsData, mobileData, linksRes] = await Promise.all([
+      fetchDoc("site_settings/adsense_config").catch(() => null),
+      fetchDoc("site_settings/mobile_app_config").catch(() => null),
+      fetch(`${baseDocUrl}/mobile_links?pageSize=50&key=${encodeURIComponent(apiKey)}`, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4500),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]);
+
+    if (adsData && adsData.settingType === "adsense") {
+      const currentAds = getAdSenseConfig();
+      if (!currentAds.publisherId && !currentAds.headerScripts) {
+        saveAdSenseConfig(adsData as Partial<AdSenseConfig>);
+      }
+    }
+
+    if (mobileData && mobileData.settingType === "mobile_app") {
+      const currentMobile = getMobileAppConfig();
+      const hasLocalUrls = Boolean(
+        currentMobile.androidPlayUrl ||
+          currentMobile.iosAppStoreUrl ||
+          currentMobile.directApkUrl ||
+          currentMobile.links.length
+      );
+      if (!hasLocalUrls) {
+        saveMobileAppConfig({
+          appName: mobileData.appName,
+          latestVersion: mobileData.latestVersion,
+          releaseNotes: mobileData.releaseNotes,
+          showDownloadBanner: Boolean(mobileData.showDownloadBanner),
+          androidPlayUrl: mobileData.androidPlayUrl,
+          iosAppStoreUrl: mobileData.iosAppStoreUrl,
+          directApkUrl: mobileData.directApkUrl,
+        });
+      }
+    }
+
+    if (linksRes && Array.isArray((linksRes as any).documents)) {
+      const currentMobile = getMobileAppConfig();
+      if (currentMobile.links.length === 0) {
+        const hydratedLinks: MobileAppLink[] = (linksRes as any).documents
+          .map((d: any) => decodeFirestoreFields(d.fields))
+          .filter((l: any) => l.id && l.title && isSafeHttpUrl(l.url))
+          .map((l: any) => ({
+            id: String(l.id),
+            title: String(l.title).slice(0, 100),
+            url: String(l.url).trim(),
+            platform: (["android", "ios", "web", "all", "other"].includes(l.platform)
+              ? l.platform
+              : "all") as MobilePlatformTag,
+            description: String(l.description || "").slice(0, 300),
+            createdAt: String(l.createdAt || new Date().toISOString()),
+          }));
+        if (hydratedLinks.length > 0) {
+          currentMobile.links = hydratedLinks.slice(0, 50);
+          saveFile("mobile_app_config.json", currentMobile);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Firestore startup hydration skipped:", err instanceof Error ? err.message : err);
+  }
+}
+

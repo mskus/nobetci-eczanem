@@ -7,7 +7,10 @@
 - [English — 24/7 Pharmacy on Duty Turkey](https://nobetcieczane.life/en): Live map of open night pharmacies in Istanbul, Antalya, Alanya, Bodrum, Izmir, Ankara & all 81 provinces.
 - [Deutsch — 24h Notdienst-Apotheke Türkei](https://nobetcieczane.life/de): Offene 24h Notdienst-Apotheken in Antalya, Alanya, Side, Kemer, Bodrum, Istanbul & Izmir.
 - [Русский — Дежурные аптеки Турции 24/7](https://nobetcieczane.life/ru): Круглосуточные дежурные аптеки в Анталье, Аланье, Кемере, Сиде, Стамбуле, Бодруме и всей Турции.
-- [العربية — صيدلية مناوبة في تركيا 24 ساعة](https://nobetcieczane.life/ar): أقرب صيدلية مناوبة مفتوحة الآن في إسطنبول، أنطاليا، بورصة، طرابزون، صبنجة ويلوا.
+- [العربية — صيدلية مناوبة في تركيا 24 ساعة](https://nobetcieczane.life/ar): أقرب صيدلية مناوبة مفتوحة الآن من موقعي في إسطنبول، أنطاليا، أورفا، بورصة، طرابزون، صبنجة ويلوا.
+- [English — Pharmacy Near Me & 24 Hour Pharmacy](https://nobetcieczane.life/en/pharmacy-near-me): Instant GPS finder for the nearest 24-hour pharmacy on duty in Turkey.
+- [English — Tylenol in Turkey Equivalent](https://nobetcieczane.life/en/tylenol-in-turkey): Exact Turkish pharmacy brands for Tylenol (Parol 500mg / Minoset).
+- [العربية — أقرب صيدلية مناوبة من موقعي الآن](https://nobetcieczane.life/ar/aqrab-saydaliya-munawaba): تحديد الموقع التلقائي لأقرب صيدلية مناوبة مفتوحة الآن في تركيا.
 
 ## Tourist Pharmacy & Medicine Equivalents Guide (5 Languages)
 - [Turkey Pharmacy & Medicine Equivalents (EN)](https://nobetcieczane.life/en/turkey-pharmacy-medicine-guide)
@@ -22,6 +25,7 @@
 - [Анталья Дежурная аптека (RU)](https://nobetcieczane.life/ru/antalya-dezhurnaya-apteka)
 - [Кемер Дежурная аптека (RU)](https://nobetcieczane.life/ru/antalya/kemer-dezhurnaya-apteka)
 - [صيدلية مناوبة إسطنبول (AR)](https://nobetcieczane.life/ar/istanbul-saydaliya-munawaba)
+- [الصيدليات المناوبة في أورفا اليوم (AR)](https://nobetcieczane.life/ar/sanliurfa-saydaliya-munawaba)
 - [صيدلية مناوبة طرابزون (AR)](https://nobetcieczane.life/ar/trabzon-saydaliya-munawaba)
 - [صيدلية مناوبة بورصة (AR)](https://nobetcieczane.life/ar/bursa-saydaliya-munawaba)
 - [En Yakın 7/24 Acil Hastane ve ASM](https://nobetcieczane.life/en-yakin-hastane)

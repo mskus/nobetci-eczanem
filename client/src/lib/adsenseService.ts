@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { db, handleFirestoreError, OperationType } from "./firebase";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LOCAL_ADSENSE_KEY = "nobetci_adsense_settings_v2";
@@ -52,17 +54,42 @@ export function normalizeClientPublisherId(raw?: string): string {
   return "";
 }
 
+function sanitizeSlot(slot?: { enabled?: boolean; slotId?: string }): { enabled: boolean; slotId: string } {
+  return {
+    enabled: slot?.enabled ?? true,
+    slotId: String(slot?.slotId || "").replace(/\D/g, "").slice(0, 20),
+  };
+}
+
+export function normalizeAdSenseClientPayload(raw: Partial<AdSenseConfigClient>): AdSenseConfigClient {
+  const headerScripts = String(raw.headerScripts || "").slice(0, 4000);
+  const publisherId =
+    normalizeClientPublisherId(raw.publisherId) ||
+    normalizeClientPublisherId(headerScripts);
+
+  return {
+    adsenseEnabled: Boolean(raw.adsenseEnabled),
+    publisherId,
+    autoAdsEnabled: raw.autoAdsEnabled ?? true,
+    adsTxtCustom: String(raw.adsTxtCustom || "").slice(0, 4000),
+    headerScripts,
+    bodyScripts: String(raw.bodyScripts || "").slice(0, 2000),
+    slots: {
+      topBanner: sanitizeSlot(raw.slots?.topBanner),
+      inlineList: sanitizeSlot(raw.slots?.inlineList),
+      mobileSticky: sanitizeSlot(raw.slots?.mobileSticky),
+      sidebarRail: sanitizeSlot(raw.slots?.sidebarRail),
+    },
+  };
+}
+
 let cachedConfig: AdSenseConfigClient = (() => {
   try {
     if (typeof window !== "undefined") {
       const raw = localStorage.getItem(LOCAL_ADSENSE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return {
-          ...DEFAULT_CONFIG,
-          ...parsed,
-          slots: { ...DEFAULT_CONFIG.slots, ...(parsed.slots || {}) },
-        };
+        return normalizeAdSenseClientPayload(parsed);
       }
     }
   } catch {
@@ -78,14 +105,7 @@ export function getAdSenseConfigClient(): AdSenseConfigClient {
 }
 
 export function saveAdSenseConfigClient(newCfg: AdSenseConfigClient) {
-  const normalized: AdSenseConfigClient = {
-    ...DEFAULT_CONFIG,
-    ...newCfg,
-    publisherId:
-      normalizeClientPublisherId(newCfg.publisherId) ||
-      normalizeClientPublisherId(newCfg.headerScripts),
-    slots: { ...DEFAULT_CONFIG.slots, ...(newCfg.slots || {}) },
-  };
+  const normalized = normalizeAdSenseClientPayload(newCfg);
   cachedConfig = normalized;
   try {
     if (typeof window !== "undefined") {
@@ -98,6 +118,38 @@ export function saveAdSenseConfigClient(newCfg: AdSenseConfigClient) {
   listeners.forEach((l) => l(normalized));
 }
 
+export async function saveAdSenseToFirestore(cfg: AdSenseConfigClient): Promise<void> {
+  const normalized = normalizeAdSenseClientPayload(cfg);
+  const path = "site_settings/adsense_config";
+  try {
+    await setDoc(doc(db, "site_settings", "adsense_config"), {
+      settingType: "adsense",
+      adsenseEnabled: normalized.adsenseEnabled,
+      publisherId: normalized.publisherId,
+      autoAdsEnabled: normalized.autoAdsEnabled,
+      adsTxtCustom: normalized.adsTxtCustom || "",
+      headerScripts: normalized.headerScripts,
+      bodyScripts: normalized.bodyScripts,
+      slots: normalized.slots,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadAdSenseFromFirestore(): Promise<AdSenseConfigClient | null> {
+  const path = "site_settings/adsense_config";
+  try {
+    const snap = await getDoc(doc(db, "site_settings", "adsense_config"));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as Partial<AdSenseConfigClient>;
+    return normalizeAdSenseClientPayload(raw);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
@@ -105,7 +157,6 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
     normalizeClientPublisherId(cfg.publisherId) ||
     normalizeClientPublisherId(cfg.headerScripts);
 
-  // 1. Sync <meta name="google-adsense-account"> in <head>
   let metaAccount = document.querySelector('meta[name="google-adsense-account"]') as HTMLMetaElement | null;
   if (cleanPubId) {
     if (!metaAccount) {
@@ -118,7 +169,6 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
     metaAccount.remove();
   }
 
-  // 2. Sync Google AdSense script whenever valid publisherId is present (supports verification + ads)
   const expectedSrc = cleanPubId
     ? `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(cleanPubId)}`
     : "";
@@ -145,7 +195,6 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
     }
   }
 
-  // 3. Safely apply allowlisted verification <meta> tags from headerScripts via DOM API (no raw innerHTML)
   document.querySelectorAll('meta[data-admin-verify="1"]').forEach((el) => el.remove());
   if (cfg.headerScripts) {
     const metaRegex = /<meta\b[^>]*>/gi;
@@ -174,26 +223,37 @@ export function useAdSense() {
   useEffect(() => {
     listeners.push(setConfig);
 
-    fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (json && json.success && json.data) {
-          const normalized: AdSenseConfigClient = {
-            ...DEFAULT_CONFIG,
-            ...json.data,
-            slots: { ...DEFAULT_CONFIG.slots, ...(json.data.slots || {}) },
-          };
-          cachedConfig = normalized;
-          try {
-            localStorage.setItem(LOCAL_ADSENSE_KEY, JSON.stringify(normalized));
-          } catch {
-            // ignore
-          }
-          setConfig(normalized);
-          applyAdSenseScripts(normalized);
-        }
-      })
-      .catch(() => {});
+    const applyUpdate = (normalized: AdSenseConfigClient) => {
+      cachedConfig = normalized;
+      try {
+        localStorage.setItem(LOCAL_ADSENSE_KEY, JSON.stringify(normalized));
+      } catch {
+        // ignore
+      }
+      setConfig(normalized);
+      applyAdSenseScripts(normalized);
+    };
+
+    // Hydrate from server API, and fall back / merge from Firestore persistent doc
+    Promise.allSettled([
+      fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null)),
+      loadAdSenseFromFirestore().catch(() => null),
+    ]).then(([apiRes, fsRes]) => {
+      const apiData =
+        apiRes.status === "fulfilled" && apiRes.value?.success && apiRes.value?.data
+          ? normalizeAdSenseClientPayload(apiRes.value.data)
+          : null;
+      const fsData = fsRes.status === "fulfilled" && fsRes.value ? fsRes.value : null;
+
+      if (fsData && fsData.publisherId && (!apiData || !apiData.publisherId)) {
+        applyUpdate(fsData);
+      } else if (apiData && (apiData.publisherId || apiData.headerScripts || !fsData)) {
+        applyUpdate(apiData);
+      } else if (fsData) {
+        applyUpdate(fsData);
+      }
+    });
 
     applyAdSenseScripts(cachedConfig);
 

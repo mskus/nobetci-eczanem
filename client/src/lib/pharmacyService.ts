@@ -275,15 +275,7 @@ async function safeFetchJson<T = any>(
 }
 
 function formatTurkishTitleCase(input: string): string {
-  return (input || "")
-    .trim()
-    .split(/\s+/)
-    .map((word) => {
-      if (!word) return "";
-      const lower = word.toLocaleLowerCase("tr-TR");
-      return lower.charAt(0).toLocaleUpperCase("tr-TR") + lower.slice(1);
-    })
-    .join(" ");
+  return formatTitleCaseTr(input || "");
 }
 
 function formatDutyHoursFromIso(startIso?: string, endIso?: string): string | null {

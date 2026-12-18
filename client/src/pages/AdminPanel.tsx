@@ -29,11 +29,63 @@ import {
   FileArchive,
   ShieldCheck,
   Plus,
+  Database,
+  BarChart3,
 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
-import { AdSenseConfigClient, getAdSenseConfigClient, saveAdSenseConfigClient } from "@/lib/adsenseService";
-import { refreshMobileDownloads } from "@/lib/mobileDownloadService";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  updateDoc,
+  Timestamp,
+} from "firebase/firestore";
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  handleFirestoreError,
+  OperationType,
+  useFirebaseAuth,
+} from "@/lib/firebase";
+import {
+  clearAnalyticsInFirestore,
+  fetchAnalyticsFromFirestore,
+} from "@/lib/analyticsTracker";
+import {
+  AdSenseConfigClient,
+  getAdSenseConfigClient,
+  loadAdSenseFromFirestore,
+  saveAdSenseConfigClient,
+  saveAdSenseToFirestore,
+} from "@/lib/adsenseService";
+import {
+  deleteMobileFileMetaFromFirestore,
+  deleteMobileLinkFromFirestore,
+  refreshMobileDownloads,
+  saveMobileFileMetaToFirestore,
+  saveMobileLinkToFirestore,
+  saveMobileSettingsToFirestore,
+} from "@/lib/mobileDownloadService";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -175,9 +227,12 @@ export default function AdminPanel() {
     "analytics"
   );
 
+  const { authReady, user: fbUser, isFirebaseAdmin, signInWithGoogle, signOutGoogle } = useFirebaseAuth();
+
   // Analytics State
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [sessionFilter, setSessionFilter] = useState("");
 
   // Messages State
   const [messages, setMessages] = useState<ContactMessageItem[]>([]);
@@ -368,55 +423,114 @@ export default function AdminPanel() {
     toast.info("Yönetici oturumu güvenli şekilde kapatıldı.");
   };
 
-  // Fetch Analytics Data
+  // Fetch Analytics Data (persistent Firestore primary + Express runtime fallback)
   const loadAnalytics = useCallback(async () => {
     if (!authToken) return;
     setAnalyticsLoading(true);
     try {
-      const res = await adminFetch("/api/admin/analytics");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setAnalytics(json.data);
-        }
+      const [apiRes, fsReport] = await Promise.all([
+        adminFetch("/api/admin/analytics")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        isFirebaseAdmin ? fetchAnalyticsFromFirestore().catch(() => null) : Promise.resolve(null),
+      ]);
+
+      const apiData = apiRes?.success && apiRes?.data ? (apiRes.data as AnalyticsData) : null;
+      if (fsReport && fsReport.totalVisitors >= (apiData?.totalVisitors ?? 0)) {
+        setAnalytics(fsReport);
+      } else if (apiData) {
+        setAnalytics(apiData);
+      } else if (fsReport) {
+        setAnalytics(fsReport);
       }
     } catch {
-      // handled by adminFetch
+      // handled cleanly
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [authToken, adminFetch]);
+  }, [authToken, adminFetch, isFirebaseAdmin]);
 
-  // Fetch Contact Messages
+  // Fetch Contact Messages (persistent Firestore + Express runtime merge)
   const loadMessages = useCallback(async () => {
     if (!authToken) return;
     setMessagesLoading(true);
     try {
-      const res = await adminFetch("/api/contact/messages");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && Array.isArray(json.data)) {
-          setMessages(json.data);
-        }
+      const [apiRes, fsDocs] = await Promise.all([
+        adminFetch("/api/contact/messages")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        isFirebaseAdmin
+          ? getDocs(
+              query(collection(db, "contact_messages"), orderBy("createdAt", "desc"), limit(200))
+            ).catch((err) => {
+              try {
+                handleFirestoreError(err, OperationType.LIST, "contact_messages");
+              } catch {
+                // gracefully fall back to API
+              }
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+
+      const apiMsgs: ContactMessageItem[] =
+        apiRes?.success && Array.isArray(apiRes?.data) ? apiRes.data : [];
+
+      const fsMsgs: ContactMessageItem[] = fsDocs
+        ? fsDocs.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            const ts = raw.createdAt;
+            const createdIso =
+              ts instanceof Timestamp
+                ? ts.toDate().toISOString()
+                : typeof ts === "string"
+                ? ts
+                : new Date().toISOString();
+            return {
+              id: String(raw.id || d.id),
+              name: String(raw.name || ""),
+              email: String(raw.email || ""),
+              phone: raw.phone ? String(raw.phone) : "",
+              subject: String(raw.subject || "İletişim"),
+              message: String(raw.message || ""),
+              createdAt: createdIso,
+              isRead: Boolean(raw.isRead),
+            };
+          })
+        : [];
+
+      const mergedMap = new Map<string, ContactMessageItem>();
+      for (const m of fsMsgs) mergedMap.set(m.id, m);
+      for (const m of apiMsgs) {
+        if (!mergedMap.has(m.id)) mergedMap.set(m.id, m);
       }
+      const merged = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      setMessages(merged);
     } catch {
-      // handled by adminFetch
+      // handled cleanly
     } finally {
       setMessagesLoading(false);
     }
-  }, [authToken, adminFetch]);
+  }, [authToken, adminFetch, isFirebaseAdmin]);
 
-  // Fetch AdSense Config
+  // Fetch AdSense Config (merge API + Firestore persistent config)
   const loadAdSense = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setAdConfig(json.data);
-          saveAdSenseConfigClient(json.data);
-          return;
-        }
+      const [apiRes, fsData] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        loadAdSenseFromFirestore().catch(() => null),
+      ]);
+      const apiData = apiRes?.success && apiRes?.data ? (apiRes.data as AdSenseConfigClient) : null;
+      const chosen =
+        apiData && (apiData.publisherId || apiData.headerScripts || !fsData) ? apiData : fsData || apiData;
+      if (chosen) {
+        setAdConfig(chosen);
+        saveAdSenseConfigClient(chosen);
+        return;
       }
     } catch {
       // ignore
@@ -443,15 +557,18 @@ export default function AdminPanel() {
     }
   }, [authToken, adminFetch]);
 
-  // Reset stored analytics sessions
+  // Reset stored analytics sessions (both Express and Firestore)
   const handleClearAnalytics = async () => {
     try {
       const res = await adminFetch("/api/admin/analytics", { method: "DELETE" });
+      if (isFirebaseAdmin) {
+        await clearAnalyticsInFirestore();
+      }
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
           setAnalytics(json.data);
-          toast.info("İstatistik kayıtları sıfırlandı.");
+          toast.info("Tüm istatistik ve oturum kayıtları sıfırlandı.");
         }
       }
     } catch {
@@ -486,7 +603,7 @@ export default function AdminPanel() {
       loadAdSenseVerify();
       loadMobileConfig();
     }
-  }, [isAuthenticated, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadMobileConfig]);
+  }, [isAuthenticated, authReady, isFirebaseAdmin, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadMobileConfig]);
 
   // Save AdSense Settings
   const handleSaveAdSense = async (e: React.FormEvent) => {
@@ -502,11 +619,14 @@ export default function AdminPanel() {
       if (res.ok && json.success && json.data) {
         setAdConfig(json.data);
         saveAdSenseConfigClient(json.data);
+        if (isFirebaseAdmin) {
+          await saveAdSenseToFirestore(json.data);
+        }
         await loadAdSenseVerify();
         toast.success("AdSense ve Doğrulama Ayarları Kaydedildi!", {
           description: json.data.publisherId
-            ? `${json.data.publisherId} için SSR <head> doğrulama etiketi ve /ads.txt anında yayına alındı.`
-            : "Ayarlar sunucuda güncellendi.",
+            ? `${json.data.publisherId} için SSR <head> etiketi, /ads.txt ve kalıcı veritabanı güncellendi.`
+            : "Ayarlar sunucu ve veritabanında güncellendi.",
         });
       } else {
         toast.error(json.error || "AdSense ayarları kaydedilemedi.");
@@ -539,9 +659,12 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        if (isFirebaseAdmin) {
+          await saveMobileSettingsToFirestore(json.data);
+        }
         refreshMobileDownloads();
         toast.success("Nöbetçi Eczanem Mobil bilgileri kaydedildi!", {
-          description: "Ana sayfadaki indirme alanı ve mobil uygulama senkronizasyonu güncellendi.",
+          description: "Ana sayfadaki indirme alanı ve bulut veritabanı senkronize edildi.",
         });
       } else {
         toast.error(json.error || "Mobil ayarlar kaydedilemedi.");
@@ -575,6 +698,9 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        if (isFirebaseAdmin && json.link) {
+          await saveMobileLinkToFirestore(json.link);
+        }
         refreshMobileDownloads();
         setNewLinkTitle("");
         setNewLinkUrl("");
@@ -597,6 +723,9 @@ export default function AdminPanel() {
         method: "DELETE",
       });
       const json = await res.json().catch(() => ({}));
+      if (isFirebaseAdmin) {
+        await deleteMobileLinkFromFirestore(id).catch(() => {});
+      }
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
         refreshMobileDownloads();
@@ -636,6 +765,9 @@ export default function AdminPanel() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
+        if (isFirebaseAdmin && json.file) {
+          await saveMobileFileMetaToFirestore(json.file);
+        }
         refreshMobileDownloads();
         setSelectedFile(null);
         setUploadVersion("");
@@ -659,6 +791,9 @@ export default function AdminPanel() {
         method: "DELETE",
       });
       const json = await res.json().catch(() => ({}));
+      if (isFirebaseAdmin) {
+        await deleteMobileFileMetaFromFirestore(id).catch(() => {});
+      }
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
         refreshMobileDownloads();
@@ -686,7 +821,14 @@ export default function AdminPanel() {
       const res = await adminFetch(`/api/contact/messages/${encodeURIComponent(id)}/read`, {
         method: "PATCH",
       });
-      if (res.ok) {
+      if (isFirebaseAdmin) {
+        try {
+          await updateDoc(doc(db, "contact_messages", id), { isRead: true });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `contact_messages/${id}`);
+        }
+      }
+      if (res.ok || isFirebaseAdmin) {
         setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, isRead: true } : m)));
         toast.success("Mesaj okundu olarak işaretlendi.");
       }
@@ -701,7 +843,14 @@ export default function AdminPanel() {
       const res = await adminFetch(`/api/contact/messages/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      if (res.ok) {
+      if (isFirebaseAdmin) {
+        try {
+          await deleteDoc(doc(db, "contact_messages", id));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `contact_messages/${id}`);
+        }
+      }
+      if (res.ok || isFirebaseAdmin) {
         setMessages((prev) => prev.filter((m) => m.id !== id));
         toast.info("Mesaj silindi.");
       }
@@ -931,7 +1080,44 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {isFirebaseAdmin ? (
+              <div className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5">
+                <Database size={14} className="text-emerald-400" />
+                <span className="hidden md:inline">Kalıcı Bulut DB Bağlı ({fbUser?.email})</span>
+                <span className="md:hidden">Bulut DB Aktif</span>
+                <button
+                  type="button"
+                  onClick={() => void signOutGoogle()}
+                  className="ml-1 underline text-[11px] text-emerald-300 hover:text-white cursor-pointer"
+                >
+                  Ayır
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const user = await signInWithGoogle();
+                    if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+                      toast.success("Kalıcı Bulut Veritabanı bağlandı!", {
+                        description: "Tüm ziyaretçi logları, konumlar ve ayarlar artık kalıcı olarak yükleniyor.",
+                      });
+                    } else {
+                      toast.warning(`Lütfen yetkili admin hesabı (${BOOTSTRAPPED_ADMIN_EMAIL}) ile giriş yapın.`);
+                    }
+                  } catch {
+                    toast.error("Google doğrulama penceresi kapatıldı veya başarısız oldu.");
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Database size={14} />
+                <span>Bulut DB Bağla (Kalıcı Kayıt)</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1116,9 +1302,11 @@ export default function AdminPanel() {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900">
-                      {analytics?.todayVisitors ?? "..."}
+                      {analytics?.todayVisitors ?? 0}
                     </div>
-                    <p className="text-[11px] text-emerald-600 font-bold mt-1">Canlı oturum takibi</p>
+                    <p className="text-[11px] text-emerald-600 font-bold mt-1">
+                      Toplam {analytics?.totalVisitors ?? 0} tekil oturum
+                    </p>
                   </div>
 
                   <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs">
@@ -1129,9 +1317,11 @@ export default function AdminPanel() {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900">
-                      {analytics?.thisMonthVisitors?.toLocaleString("tr-TR") ?? "..."}
+                      {(analytics?.thisMonthVisitors ?? 0).toLocaleString("tr-TR")}
                     </div>
-                    <p className="text-[11px] text-slate-500 font-medium mt-1">Bu ay toplam tekil kullanıcı</p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-1">
+                      {isFirebaseAdmin ? "Bulut DB senkronize" : "Bu ay toplam tekil kullanıcı"}
+                    </p>
                   </div>
 
                   <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs">
@@ -1142,7 +1332,7 @@ export default function AdminPanel() {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-purple-900">
-                      {analytics ? formatDuration(analytics.avgDurationSeconds) : "..."}
+                      {analytics ? formatDuration(analytics.avgDurationSeconds) : "0 sn"}
                     </div>
                     <p className="text-[11px] text-purple-700 font-medium mt-1">Sayfada geçirilen aktif süre</p>
                   </div>
@@ -1166,95 +1356,236 @@ export default function AdminPanel() {
                   </div>
                 </div>
 
-                {/* Şehirler ve Günlük Trend */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
-                    <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-                      <div className="flex items-center gap-2">
-                        <MapPin className="text-red-600" size={18} />
-                        <h3 className="font-black text-slate-900 text-sm sm:text-base">
-                          İl / Bölge Dağılımı
-                        </h3>
-                      </div>
-                      <span className="text-xs text-slate-400 font-bold">81 İl Gerçek Zamanlı</span>
-                    </div>
+                {/* Görsel Analiz Grafikleri (Recharts) */}
+                {(() => {
+                  const trendData = (analytics?.dailyTrend || []).map((pt) => ({
+                    ...pt,
+                    label: pt.date.slice(5).split("-").reverse().join("/"),
+                  }));
+                  const cityData = Object.entries(analytics?.cities || {})
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 8)
+                    .map(([name, count]) => ({ name, count }));
+                  const pageData = Object.entries(analytics?.pageviews || {})
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 6)
+                    .map(([page, count]) => ({
+                      page: page.length > 22 ? page.slice(0, 22) + "…" : page,
+                      fullPage: page,
+                      count,
+                    }));
+                  const dev = analytics?.devices || { mobile: 0, desktop: 0, tablet: 0 };
+                  const deviceData = [
+                    { name: "Mobil", value: dev.mobile, color: "#dc2626" },
+                    { name: "Masaüstü", value: dev.desktop, color: "#2563eb" },
+                    { name: "Tablet", value: dev.tablet, color: "#7c3aed" },
+                  ].filter((d) => d.value > 0);
 
-                    <div className="space-y-2.5">
-                      {analytics?.cities && Object.keys(analytics.cities).length > 0 ? (
-                        Object.entries(analytics.cities)
-                          .sort((a, b) => b[1] - a[1])
-                          .slice(0, 8)
-                          .map(([cityName, count], idx) => {
-                            const total = Object.values(analytics.cities).reduce((acc, c) => acc + c, 0) || 1;
-                            const pct = Math.round((count / total) * 100);
-                            return (
-                              <div key={cityName} className="space-y-1">
-                                <div className="flex justify-between text-xs font-bold text-slate-800">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="w-4 text-slate-400 text-[10px]">#{idx + 1}</span>
-                                    <span>{cityName}</span>
-                                  </span>
-                                  <span>
-                                    {count.toLocaleString("tr-TR")} Ziyaret (%{pct})
-                                  </span>
-                                </div>
-                                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                                  <div
-                                    className="bg-gradient-to-r from-red-500 to-red-600 h-full rounded-full transition-all duration-500"
-                                    style={{ width: `${Math.max(4, pct)}%` }}
-                                  />
-                                </div>
-                              </div>
-                            );
-                          })
-                      ) : (
-                        <div className="py-6 text-center text-xs text-slate-400">
-                          Henüz kaydedilmiş şehir ziyareti bulunmuyor.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
-                    <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-                      <div className="flex items-center gap-2">
-                        <TrendingUp className="text-emerald-600" size={18} />
-                        <h3 className="font-black text-slate-900 text-sm sm:text-base">
-                          Günlük Ziyaretçi &amp; Sayfa Raporu
-                        </h3>
-                      </div>
-                      <span className="text-xs text-slate-400 font-bold">Son 7 Gün (Gerçek Veri)</span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {analytics?.dailyTrend?.map((item) => (
-                        <div key={item.date} className="p-2.5 rounded-xl bg-slate-50 flex items-center justify-between text-xs">
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                      {/* Grafik 1: Günlük Ziyaretçi & Sayfa Görüntüleme */}
+                      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
                           <div className="flex items-center gap-2">
-                            <Calendar size={14} className="text-slate-400" />
-                            <span className="font-bold text-slate-800">{item.date}</span>
+                            <TrendingUp className="text-emerald-600" size={18} />
+                            <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                              Günlük Ziyaretçi &amp; Sayfa Görüntüleme Grafiği
+                            </h3>
                           </div>
-                          <div className="flex items-center gap-3">
-                            <span className="font-extrabold text-slate-900">{item.visitors} tekil kullanıcı</span>
-                            <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[11px]">
-                              {item.pageviews} sayfa
-                            </span>
-                          </div>
+                          <span className="text-xs text-slate-400 font-bold">Son 7 Gün</span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                        <div className="h-64 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                              <defs>
+                                <linearGradient id="gradVisitors" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="#dc2626" stopOpacity={0.3} />
+                                  <stop offset="95%" stopColor="#dc2626" stopOpacity={0.02} />
+                                </linearGradient>
+                                <linearGradient id="gradPageviews" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.28} />
+                                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                              <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#475569" }} />
+                              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#475569" }} />
+                              <Tooltip
+                                contentStyle={{
+                                  borderRadius: "12px",
+                                  border: "1px solid #cbd5e1",
+                                  fontSize: "12px",
+                                }}
+                              />
+                              <Legend wrapperStyle={{ fontSize: "12px" }} />
+                              <Area
+                                type="monotone"
+                                dataKey="visitors"
+                                name="Tekil Ziyaretçi"
+                                stroke="#dc2626"
+                                strokeWidth={2.5}
+                                fillOpacity={1}
+                                fill="url(#gradVisitors)"
+                              />
+                              <Area
+                                type="monotone"
+                                dataKey="pageviews"
+                                name="Sayfa Görüntüleme"
+                                stroke="#2563eb"
+                                strokeWidth={2}
+                                fillOpacity={1}
+                                fill="url(#gradPageviews)"
+                              />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </div>
 
-                {/* Son Ziyaretçi Oturumları */}
-                <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-                  <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-black text-slate-900 text-base">Son Kullanıcı Oturumları &amp; Geçirilen Süre</h3>
-                      <p className="text-xs text-slate-500">Yalnızca gerçek ziyaretçi oturumları kaydedilir (sahte veri yok)</p>
+                      {/* Grafik 2: Konum / Şehir Yoğunluğu */}
+                      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <MapPin className="text-red-600" size={18} />
+                            <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                              Konum &amp; Şehir Bazlı Ziyaret Grafiği
+                            </h3>
+                          </div>
+                          <span className="text-xs text-slate-400 font-bold">İlk 8 Şehir</span>
+                        </div>
+                        {cityData.length > 0 ? (
+                          <div className="h-64 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={cityData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "#475569" }} />
+                                <YAxis
+                                  dataKey="name"
+                                  type="category"
+                                  width={95}
+                                  tick={{ fontSize: 11, fontWeight: 700, fill: "#1e293b" }}
+                                />
+                                <Tooltip
+                                  contentStyle={{
+                                    borderRadius: "12px",
+                                    border: "1px solid #cbd5e1",
+                                    fontSize: "12px",
+                                  }}
+                                />
+                                <Bar dataKey="count" name="Oturum" fill="#dc2626" radius={[0, 6, 6, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                        ) : (
+                          <div className="h-64 flex items-center justify-center text-xs text-slate-400">
+                            Henüz konum kaydı bulunmuyor.
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Grafik 3: Cihaz Dağılımı */}
+                      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <Smartphone className="text-rose-600" size={18} />
+                            <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                              Cihaz Dağılımı (Mobil / Masaüstü)
+                            </h3>
+                          </div>
+                          <span className="text-xs text-slate-400 font-bold">Gerçek Kullanıcılar</span>
+                        </div>
+                        {deviceData.length > 0 ? (
+                          <div className="h-60 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <PieChart>
+                                <Pie
+                                  data={deviceData}
+                                  dataKey="value"
+                                  nameKey="name"
+                                  cx="50%"
+                                  cy="50%"
+                                  innerRadius={52}
+                                  outerRadius={82}
+                                  paddingAngle={4}
+                                >
+                                  {deviceData.map((entry) => (
+                                    <Cell key={entry.name} fill={entry.color} />
+                                  ))}
+                                </Pie>
+                                <Tooltip />
+                                <Legend wrapperStyle={{ fontSize: "12px" }} />
+                              </PieChart>
+                            </ResponsiveContainer>
+                          </div>
+                        ) : (
+                          <div className="h-60 flex items-center justify-center text-xs text-slate-400">
+                            Henüz cihaz verisi bulunmuyor.
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Grafik 4: En Çok Ziyaret Edilen Sayfalar */}
+                      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <BarChart3 className="text-blue-600" size={18} />
+                            <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                              En Çok Girilen Sayfalar
+                            </h3>
+                          </div>
+                          <span className="text-xs text-slate-400 font-bold">Sayfa Hitleri</span>
+                        </div>
+                        {pageData.length > 0 ? (
+                          <div className="h-60 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={pageData} margin={{ top: 8, right: 10, left: -20, bottom: 20 }}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                                <XAxis
+                                  dataKey="page"
+                                  tick={{ fontSize: 10, fill: "#334155" }}
+                                  angle={-15}
+                                  textAnchor="end"
+                                />
+                                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#475569" }} />
+                                <Tooltip
+                                  contentStyle={{
+                                    borderRadius: "12px",
+                                    border: "1px solid #cbd5e1",
+                                    fontSize: "12px",
+                                  }}
+                                />
+                                <Bar dataKey="count" name="Görüntüleme" fill="#2563eb" radius={[6, 6, 0, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                        ) : (
+                          <div className="h-60 flex items-center justify-center text-xs text-slate-400">
+                            Henüz sayfa görüntüleme verisi yok.
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                  );
+                })()}
+
+                {/* Son Ziyaretçi Oturumları & Log Kayıtları */}
+                <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-black text-slate-900 text-base">Son Kullanıcı Oturumları &amp; Konum Logları</h3>
+                      <p className="text-xs text-slate-500">
+                        Kalıcı veritabanında saklanan gerçek ziyaretçi logları (şehir, sayfa, geçirilen süre, cihaz)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        type="search"
+                        value={sessionFilter}
+                        onChange={(e) => setSessionFilter(e.target.value)}
+                        placeholder="Şehir veya sayfa filtrele..."
+                        className="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg focus:outline-none focus:border-slate-700"
+                      />
                       <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
-                        Gerçek Zamanlı Kayıt
+                        {isFirebaseAdmin ? "Firestore Kalıcı Kayıt" : "Canlı Oturum"}
                       </span>
                       <button
                         type="button"
@@ -1270,52 +1601,66 @@ export default function AdminPanel() {
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold uppercase text-[11px]">
                         <tr>
-                          <th className="py-3 px-4">Saat</th>
-                          <th className="py-3 px-4">Şehir / İlçe</th>
+                          <th className="py-3 px-4">Tarih / Saat</th>
+                          <th className="py-3 px-4">Şehir / Konum</th>
                           <th className="py-3 px-4">Sayfa</th>
                           <th className="py-3 px-4">Süre</th>
                           <th className="py-3 px-4">Cihaz / Tarayıcı</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {analytics?.recentSessions && analytics.recentSessions.length > 0 ? (
-                          analytics.recentSessions.map((session, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/80">
-                              <td className="py-2.5 px-4 font-mono text-slate-600">
-                                {new Date(session.timestamp).toLocaleTimeString("tr-TR", {
+                        {(() => {
+                          const qFilter = sessionFilter.trim().toLocaleLowerCase("tr-TR");
+                          const filtered = (analytics?.recentSessions || []).filter((s) => {
+                            if (!qFilter) return true;
+                            return (
+                              (s.city || "").toLocaleLowerCase("tr-TR").includes(qFilter) ||
+                              (s.district || "").toLocaleLowerCase("tr-TR").includes(qFilter) ||
+                              (s.page || "").toLocaleLowerCase("tr-TR").includes(qFilter)
+                            );
+                          });
+                          if (filtered.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={5} className="py-8 text-center text-slate-400">
+                                  Eşleşen oturum kaydı bulunmuyor.
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return filtered.map((session, idx) => (
+                            <tr key={`${session.sessionId}-${idx}`} className="hover:bg-slate-50/80">
+                              <td className="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">
+                                {new Date(session.timestamp).toLocaleString("tr-TR", {
+                                  day: "2-digit",
+                                  month: "2-digit",
                                   hour: "2-digit",
                                   minute: "2-digit",
-                                  second: "2-digit",
                                 })}
                               </td>
                               <td className="py-2.5 px-4 font-bold text-slate-900">
-                                {session.city || "İstanbul"} {session.district ? `(${session.district})` : ""}
+                                {session.city || "Konum Belirtilmedi"}{" "}
+                                {session.district ? `(${session.district})` : ""}
                               </td>
                               <td className="py-2.5 px-4 font-mono font-semibold text-slate-700">
                                 <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
                                   {session.page}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 font-extrabold text-purple-800">
-                                {formatDuration(session.durationSeconds || 120)}
+                              <td className="py-2.5 px-4 font-extrabold text-purple-800 whitespace-nowrap">
+                                {formatDuration(session.durationSeconds || 0)}
                               </td>
-                              <td className="py-2.5 px-4 text-slate-600">
+                              <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
                                 <span className="inline-flex items-center gap-1">
                                   {session.deviceType === "mobile" ? <Smartphone size={13} /> : <Monitor size={13} />}
                                   <span>
-                                    {session.browser || "Chrome"} / {session.os || "Android"}
+                                    {session.browser || "Tarayıcı"} / {session.os || "OS"}
                                   </span>
                                 </span>
                               </td>
                             </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td colSpan={5} className="py-8 text-center text-slate-400">
-                              Henüz oturum kaydı bulunmuyor.
-                            </td>
-                          </tr>
-                        )}
+                          ));
+                        })()}
                       </tbody>
                     </table>
                   </div>

@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "AnalyticsSession": {
+      "title": "AnalyticsSession",
+      "description": "Visitor session telemetry and regional analytics entry stored persistently in Firestore",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "description": "Unique client session identifier",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "page": {
+          "type": "string",
+          "description": "Current visited pathname",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "city": {
+          "type": "string",
+          "description": "Detected or selected Turkish province",
+          "maxLength": 60
+        },
+        "district": {
+          "type": "string",
+          "description": "Detected or selected district",
+          "maxLength": 60
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "desktop", "tablet"]
+        },
+        "browser": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "os": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Total active duration in seconds (0-86400)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sessionId", "page", "deviceType", "durationSeconds", "createdAt", "updatedAt"]
+    },
+    "SiteSetting": {
+      "title": "SiteSetting",
+      "description": "Public site configuration document for AdSense verification and mobile app download settings",
+      "type": "object",
+      "properties": {
+        "settingType": {
+          "type": "string",
+          "enum": ["adsense", "mobile_app"]
+        },
+        "adsenseEnabled": { "type": "boolean" },
+        "publisherId": { "type": "string", "maxLength": 40 },
+        "autoAdsEnabled": { "type": "boolean" },
+        "adsTxtCustom": { "type": "string", "maxLength": 4000 },
+        "headerScripts": { "type": "string", "maxLength": 4000 },
+        "bodyScripts": { "type": "string", "maxLength": 2000 },
+        "slots": {
+          "type": "object",
+          "properties": {
+            "topBanner": { "type": "object" },
+            "inlineList": { "type": "object" },
+            "mobileSticky": { "type": "object" },
+            "sidebarRail": { "type": "object" }
+          }
+        },
+        "appName": { "type": "string", "maxLength": 80 },
+        "latestVersion": { "type": "string", "maxLength": 32 },
+        "releaseNotes": { "type": "string", "maxLength": 2000 },
+        "showDownloadBanner": { "type": "boolean" },
+        "androidPlayUrl": { "type": "string", "maxLength": 500 },
+        "iosAppStoreUrl": { "type": "string", "maxLength": 500 },
+        "directApkUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingType", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Visitor contact form message (contains PII, strictly readable only by admins)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "isRead", "createdAt"]
+    },
+    "MobileLink": {
+      "title": "MobileLink",
+      "description": "Official download link entry for Nobetci Eczanem Mobil",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "url": { "type": "string", "format": "uri", "minLength": 8, "maxLength": 500 },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "web", "all", "other"]
+        },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "url", "platform", "createdAt"]
+    },
+    "MobileFileMeta": {
+      "title": "MobileFileMeta",
+      "description": "Uploaded mobile installer or documentation file metadata",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "originalName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "web", "all", "other"]
+        },
+        "version": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "sizeBytes": { "type": "integer" },
+        "downloadPath": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "originalName", "platform", "sizeBytes", "downloadPath", "uploadedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified administrator role record",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/analytics_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AnalyticsSession" },
+      "description": "Persistent visitor session logs, cities, devices, and durations"
+    },
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSetting" },
+      "description": "Persistent site configuration (adsense_config, mobile_app_config)"
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact form submissions with admin-only read/delete"
+    },
+    "/mobile_links/{linkId}": {
+      "schema": { "$ref": "#/entities/MobileLink" },
+      "description": "Public mobile app distribution links managed by admin"
+    },
+    "/mobile_files/{fileId}": {
+      "schema": { "$ref": "#/entities/MobileFileMeta" },
+      "description": "Metadata for mobile app downloadable files managed by admin"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Role lookup documents for Firestore administrators"
+    }
+  }
+}

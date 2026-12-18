@@ -8,6 +8,7 @@ import {
   detectLangFromPathname,
   getLocalizedCityName,
   getLocalizedDistrictName,
+  isHighIntentHomePath,
   parseLocalizedAreaPath,
 } from "@shared/internationalSeo";
 import NotFound from "@/pages/NotFound";
@@ -436,7 +437,7 @@ export default function Home() {
 
   const routeResolution = useMemo(() => {
     const clean = (location || "/").replace(/\/+$/, "") || "/";
-    if (["/", "/en", "/de", "/ru", "/ar"].includes(clean)) {
+    if (["/", "/en", "/de", "/ru", "/ar"].includes(clean) || isHighIntentHomePath(clean)) {
       return {
         hasRouteParam: false,
         valid: true,
@@ -492,14 +493,31 @@ export default function Home() {
   const [mapExpanded, setMapExpanded] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
 
-  const [loading, setLoading] = useState(false);
-  const [daysData, setDaysData] = useState<DayDutyGroup[]>([]);
+  const ssrInitial = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const raw = (window as { __SSR_INITIAL_PHARMACIES__?: { date?: string; pharmacies?: RawPharmacy[] } }).__SSR_INITIAL_PHARMACIES__;
+    if (raw && Array.isArray(raw.pharmacies) && raw.pharmacies.length > 0) {
+      return [
+        {
+          day: "Bugün",
+          date: raw.date || new Date().toISOString().split("T")[0],
+          count: raw.pharmacies.length,
+          pharmacies: raw.pharmacies,
+        },
+      ] as DayDutyGroup[];
+    }
+    return null;
+  }, []);
+
+  const [loading, setLoading] = useState(!ssrInitial);
+  const [daysData, setDaysData] = useState<DayDutyGroup[]>(() => ssrInitial || []);
   const [selectedPharmacy, setSelectedPharmacy] = useState(0);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(
     cachedLoc
   );
   const [isLocationSorted, setIsLocationSorted] = useState<boolean>(false);
   const lastFetchedRouteKeyRef = useRef<string>("");
+  const fetchSeqRef = useRef<number>(0);
 
   // Dynamic Multilingual SEO Title, Meta Description & Canonical URL
   useEffect(() => {
@@ -521,9 +539,11 @@ export default function Home() {
     fallbackCity?: string,
     fromGps = false
   ) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const result = await fetchNearestPharmaciesByCoordsAuto(lat, lng, 15);
+      if (seq !== fetchSeqRef.current) return;
       if (result.pharmacies.length > 0) {
         setDaysData([
           {
@@ -537,7 +557,7 @@ export default function Home() {
         setSelectedPharmacy(0);
         setIsLocationSorted(Boolean(fromGps));
       } else if (fallbackCity) {
-        await fetchPharmacies(fallbackCity, "Tümü", fromGps ? { latitude: lat, longitude: lng } : null);
+        await fetchPharmacies(fallbackCity, "Tümü", fromGps ? { latitude: lat, longitude: lng } : null, seq);
       } else {
         setDaysData([]);
         setSelectedDayIndex(0);
@@ -545,8 +565,9 @@ export default function Home() {
         setIsLocationSorted(false);
       }
     } catch {
+      if (seq !== fetchSeqRef.current) return;
       if (fallbackCity) {
-        await fetchPharmacies(fallbackCity, "Tümü", fromGps ? { latitude: lat, longitude: lng } : null);
+        await fetchPharmacies(fallbackCity, "Tümü", fromGps ? { latitude: lat, longitude: lng } : null, seq);
       } else {
         setDaysData([]);
         setSelectedDayIndex(0);
@@ -554,7 +575,9 @@ export default function Home() {
         setIsLocationSorted(false);
       }
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -586,8 +609,10 @@ export default function Home() {
   const fetchPharmacies = async (
     targetCity: string,
     targetDistrict?: string,
-    locOverride?: { latitude: number; longitude: number } | null
+    locOverride?: { latitude: number; longitude: number } | null,
+    existingSeq?: number
   ) => {
+    const seq = existingSeq ?? ++fetchSeqRef.current;
     setLoading(true);
     const candidateLoc = locOverride !== undefined ? locOverride : userLocation;
 
@@ -602,6 +627,7 @@ export default function Home() {
 
     try {
       const result = await fetchDutyPharmaciesAuto(targetCity, targetDistrict, activeLoc);
+      if (seq !== fetchSeqRef.current) return;
       if (result.success && result.days.length > 0) {
         setDaysData(result.days);
         const todayIdx = result.days.findIndex((d) => d.day === "Bugün");
@@ -615,12 +641,15 @@ export default function Home() {
         setIsLocationSorted(false);
       }
     } catch {
+      if (seq !== fetchSeqRef.current) return;
       setDaysData([]);
       setSelectedDayIndex(0);
       setSelectedPharmacy(0);
       setIsLocationSorted(false);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -957,44 +986,52 @@ export default function Home() {
             </div>
 
             {/* Konum Bildirim Çubuğu */}
-            <div
-              className={`mt-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center justify-between gap-2 transition-all ${
-                userLocation && isLocationSorted
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                  : "bg-red-50 border-red-300 text-red-700"
-              }`}
-            >
-              <div className="flex items-center gap-1.5 text-left min-w-0">
-                {userLocation && isLocationSorted ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 stroke-[3]" />
-                    <span className="truncate">{t.locationListedStatus}</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    <span className="truncate">
-                      {!userLocation
-                        ? t.locationFallbackStatus
-                        : "Konuma göre listelenmedi — seçilen bölge gösteriliyor."}
-                    </span>
-                  </>
-                )}
+            {userLocation && isLocationSorted ? (
+              <div className="mt-2 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-between gap-2 transition-all">
+                <div className="flex items-center gap-2 text-left min-w-0">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 stroke-[3]" />
+                  <span>{t.locationListedStatus}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={findNearby}
+                  className="shrink-0 underline font-extrabold hover:opacity-80 cursor-pointer"
+                >
+                  {t.refreshGpsBtn}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={findNearby}
-                className="shrink-0 underline font-extrabold hover:opacity-80 cursor-pointer"
+            ) : (
+              <div
+                role="alert"
+                className="mt-2.5 p-3.5 sm:p-4 rounded-2xl border-2 border-red-500 ring-2 ring-red-200/80 bg-red-50 text-red-950 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all"
               >
-                {t.refreshGpsBtn}
-              </button>
-            </div>
+                <div className="flex items-start gap-2.5 text-left">
+                  <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                    <AlertTriangle className="w-4 h-4 stroke-[2.5]" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs sm:text-sm font-black text-red-800 leading-snug">
+                      {t.locationNotSortedTitle}
+                    </p>
+                    <p className="text-[11px] sm:text-xs font-semibold text-red-700 leading-relaxed">
+                      {!userLocation ? t.locationFallbackStatus : t.locationManualAreaStatus}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={findNearby}
+                  className="shrink-0 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs sm:text-sm shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <LocateFixed className="w-4 h-4 shrink-0" />
+                  <span>{t.refreshGpsBtn}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <AdRail side="right" />
       </section>
-
-      <MobileAd />
 
       {/* Results Section */}
       <section className="results-section" id="sonuclar">
@@ -1131,6 +1168,11 @@ export default function Home() {
                       userLocation={userLocation}
                     />
                   </div>
+                  {index === 5 && (
+                    <div className="col-span-full">
+                      <MobileAd />
+                    </div>
+                  )}
                   {(index + 1) % 4 === 0 && (
                     <div className="h-full">
                       <InlineListAd index={Math.floor((index + 1) / 4)} />
@@ -1138,6 +1180,11 @@ export default function Home() {
                   )}
                 </div>
               ))}
+              {activePharmacies.length <= 5 && (
+                <div className="col-span-full">
+                  <MobileAd />
+                </div>
+              )}
               <div className="h-full">
                 <InlineListAd index={Math.floor(activePharmacies.length / 4) + 1} />
               </div>

@@ -1,9 +1,20 @@
 import { useState } from "react";
-import { Send, CheckCircle2, ShieldCheck, Mail, MessageSquare } from "lucide-react";
+import { Send, CheckCircle2, ShieldCheck, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { PageIntro } from "@/components/SiteLayout";
+import { db, handleFirestoreError, OperationType } from "@/lib/firebase";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+function generateMessageId(): string {
+  const arr = new Uint8Array(6);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  }
+  const hex = Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `msg_${Date.now()}_${hex}`;
+}
 
 export default function Contact() {
   const [name, setName] = useState("");
@@ -22,33 +33,63 @@ export default function Contact() {
     }
 
     setSubmitting(true);
+    const trimmedName = name.trim().slice(0, 120);
+    const trimmedEmail = email.trim().slice(0, 160);
+    const trimmedPhone = phone.trim().slice(0, 40);
+    const trimmedSubject = subject.trim().slice(0, 160) || "Genel İletişim";
+    const trimmedMessage = message.trim().slice(0, 4000);
+    const msgId = generateMessageId();
+
     try {
+      let savedSomewhere = false;
+
+      // 1. Primary persistent storage: Firebase Firestore
+      try {
+        await setDoc(doc(db, "contact_messages", msgId), {
+          id: msgId,
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+        savedSomewhere = true;
+      } catch (fsErr) {
+        try {
+          handleFirestoreError(fsErr, OperationType.CREATE, `contact_messages/${msgId}`);
+        } catch {
+          // Allow backend API backup attempt before failing
+        }
+      }
+
+      // 2. Sync to Express runtime backup
       const res = await fetch(`${API_BASE_URL}/api/contact/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim() || undefined,
-          subject,
-          message: message.trim(),
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone || undefined,
+          subject: trimmedSubject,
+          message: trimmedMessage,
         }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success) {
-        toast.error(json.error || "Mesaj gönderilemedi. Lütfen tekrar deneyiniz.");
-        setSubmitting(false);
-        return;
-      }
+      }).catch(() => null);
 
-      setSentSuccess(true);
-      toast.success("Mesajınız iletildi!", {
-        description: "Mesajınız yönetici paneline başarıyla kaydedildi.",
-      });
-      setName("");
-      setEmail("");
-      setPhone("");
-      setMessage("");
+      const json = res ? await res.json().catch(() => ({})) : {};
+      if ((res && res.ok && json.success) || savedSomewhere) {
+        setSentSuccess(true);
+        toast.success("Mesajınız iletildi!", {
+          description: "Mesajınız kalıcı bulut veritabanına ve yönetici paneline başarıyla kaydedildi.",
+        });
+        setName("");
+        setEmail("");
+        setPhone("");
+        setMessage("");
+      } else {
+        toast.error(json.error || "Mesaj gönderilemedi. Lütfen tekrar deneyiniz.");
+      }
     } catch {
       toast.error("Sunucuya bağlanılamadı. Lütfen tekrar deneyiniz.");
     } finally {

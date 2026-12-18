@@ -266,11 +266,24 @@ export default function TouristMedicineGuide() {
   const copy = GUIDE_COPY[lang] || GUIDE_COPY.en;
   const isRtl = lang === "ar";
 
+  const isTylenolLanding =
+    typeof window !== "undefined" &&
+    window.location.pathname.replace(/\/+$/, "") === "/en/tylenol-in-turkey";
+
   useEffect(() => {
-    document.title = `${copy.title} | Nöbetçi Eczanem`;
+    document.title = isTylenolLanding
+      ? "Tylenol in Turkey: What to Ask For (Parol & Minoset) | Nöbetçi Eczanem"
+      : `${copy.title} | Nöbetçi Eczanem`;
     const descEl = document.querySelector('meta[name="description"]');
-    if (descEl) descEl.setAttribute("content", copy.subtitle);
-  }, [copy]);
+    if (descEl) {
+      descEl.setAttribute(
+        "content",
+        isTylenolLanding
+          ? "Looking for Tylenol in Turkey? Ask any Turkish pharmacy (Eczane) for Parol 500mg or Minoset (Paracetamol / Acetaminophen) over-the-counter without prescription."
+          : copy.subtitle
+      );
+    }
+  }, [copy, isTylenolLanding]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -289,7 +302,7 @@ export default function TouristMedicineGuide() {
     });
   }, [query, selectedCat, lang]);
 
-  const featuredCities = ["istanbul", "antalya", "mugla", "izmir", "bursa", "trabzon", "yalova", "aydin", "ankara", "nevsehir"];
+  const featuredCities = ["istanbul", "antalya", "mugla", "izmir", "bursa", "trabzon", "yalova", "sanliurfa", "aydin", "ankara", "nevsehir"];
   const featuredDistricts = TOURIST_DISTRICTS.filter((d) =>
     [
       "alanya",
@@ -401,6 +414,24 @@ export default function TouristMedicineGuide() {
             ))}
           </div>
         </div>
+
+        {/* Tylenol in Turkey Direct Answer Callout */}
+        {isTylenolLanding && (
+          <div className="mt-5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-5 shadow-md">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+              QUICK ANSWER · TYLENOL IN TURKEY
+            </p>
+            <h2 className="text-xl sm:text-2xl font-black text-emerald-950 mt-1">
+              Ask any Turkish Pharmacy (Eczane) for: Parol 500mg or Minoset
+            </h2>
+            <p className="text-sm font-medium text-emerald-900 mt-2 leading-relaxed">
+              The exact active ingredient in Tylenol (Acetaminophen / Paracetamol 500mg) is sold
+              over-the-counter without a prescription at every pharmacy in Turkey under the brand
+              names <strong>Parol</strong>, <strong>Minoset</strong>, or{" "}
+              <strong>Calpol</strong> (syrup for children).
+            </p>
+          </div>
+        )}
 
         {/* Interactive 5-Language Show Pharmacist Card */}
         <div className="mt-5">
