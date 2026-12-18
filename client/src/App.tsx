@@ -47,7 +47,7 @@ function Router() {
       <RouteAnalyticsListener />
       <SiteLayout>
         <Switch>
-          {/* Multilingual Clean Homepages & High-Intent Search Landing Routes */}
+          {/* Multilingual Clean Homepages & High-Intent Search Landing Routes (15 Languages) */}
           <Route path="/" component={Home} />
           <Route path="/en" component={Home} />
           <Route path="/en/pharmacy-near-me" component={Home} />
@@ -59,14 +59,53 @@ function Router() {
           <Route path="/ar/aqrab-saydaliya-munawaba" component={Home} />
           <Route path="/ar/saydaliya-munawaba" component={Home} />
           <Route path="/fr" component={Home} />
+          <Route path="/fr/pharmacie-de-garde" component={Home} />
+          <Route path="/fr/pharmacie-ouverte-turquie" component={Home} />
+          <Route path="/fa" component={Home} />
+          <Route path="/fa/darookhaneh-shabaneh-roozi" component={Home} />
+          <Route path="/fa/nazdiktarin-darookhaneh" component={Home} />
+          <Route path="/nl" component={Home} />
+          <Route path="/nl/dienstapotheek-turkije" component={Home} />
+          <Route path="/nl/apotheek-in-de-buurt" component={Home} />
+          <Route path="/pl" component={Home} />
+          <Route path="/pl/apteka-dyzurna-turcja" component={Home} />
+          <Route path="/pl/apteka-calodobowa" component={Home} />
+          <Route path="/uk" component={Home} />
+          <Route path="/uk/cherhova-apteka-turechchyna" component={Home} />
+          <Route path="/uk/tsilodobova-apteka" component={Home} />
+          <Route path="/ro" component={Home} />
+          <Route path="/ro/farmacie-de-garda-turcia" component={Home} />
+          <Route path="/ro/farmacie-non-stop" component={Home} />
+          <Route path="/it" component={Home} />
+          <Route path="/it/farmacia-di-turno-turchia" component={Home} />
+          <Route path="/it/farmacia-aperta-ora" component={Home} />
+          <Route path="/es" component={Home} />
+          <Route path="/es/farmacia-de-guardia-turquia" component={Home} />
+          <Route path="/es/farmacia-24-horas" component={Home} />
+          <Route path="/zh" component={Home} />
+          <Route path="/zh/turkey-24h-pharmacy" component={Home} />
+          <Route path="/zh/pharmacy-near-me" component={Home} />
+          <Route path="/ka" component={Home} />
+          <Route path="/ka/morige-aftiaqi-turqeti" component={Home} />
+          <Route path="/ka/24-saatiani-aftiaqi" component={Home} />
 
-          {/* 5-Language Tourist Pharmacy & Medicine Equivalents Guide */}
+          {/* 15-Language Tourist Pharmacy & Medicine Equivalents Guide */}
           <Route path="/turist-ilac-muadilleri-rehberi" component={TouristMedicineGuide} />
           <Route path="/en/turkey-pharmacy-medicine-guide" component={TouristMedicineGuide} />
           <Route path="/en/tylenol-in-turkey" component={TouristMedicineGuide} />
           <Route path="/de/tuerkei-apotheke-medikamente-ratgeber" component={TouristMedicineGuide} />
           <Route path="/ru/apteki-i-analogi-lekarstv-v-turtsii" component={TouristMedicineGuide} />
           <Route path="/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya" component={TouristMedicineGuide} />
+          <Route path="/fr/guide-pharmacie-medicaments-turquie" component={TouristMedicineGuide} />
+          <Route path="/fa/rahnama-darookhaneh-va-daru-dar-turkiye" component={TouristMedicineGuide} />
+          <Route path="/nl/apotheek-en-medicijnen-gids-turkije" component={TouristMedicineGuide} />
+          <Route path="/pl/apteka-i-zamienniki-lekow-turcja" component={TouristMedicineGuide} />
+          <Route path="/uk/apteki-ta-analohy-likiv-turechchyna" component={TouristMedicineGuide} />
+          <Route path="/ro/ghid-farmacie-medicamente-turcia" component={TouristMedicineGuide} />
+          <Route path="/it/guida-farmacie-medicinali-turchia" component={TouristMedicineGuide} />
+          <Route path="/es/guia-farmacias-medicamentos-turquia" component={TouristMedicineGuide} />
+          <Route path="/zh/turkey-pharmacy-medicine-guide" component={TouristMedicineGuide} />
+          <Route path="/ka/turqeti-aftiaqi-da-tsamlebis-gzamkvlevi" component={TouristMedicineGuide} />
 
           {/* Core Turkish Health Portal Routes */}
           <Route path="/deprem" component={EarthquakeTracker} />

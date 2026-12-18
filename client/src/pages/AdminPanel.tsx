@@ -1240,7 +1240,7 @@ export default function AdminPanel() {
                       Bing &amp; Yandex IndexNow Anlık İndeksleme
                     </h2>
                     <p className="text-xs text-slate-300 mt-0.5">
-                      81 il, turistik ilçeler (Antalya Kepez dahil) ve çok dilli sayfaları (TR/EN/DE/RU/AR/FR) tek tıkla Bing, Yandex ve IndexNow botlarına bildirin.
+                      81 il, turistik ilçeler (Antalya Kepez dahil) ve tüm 15 turistik dil sayfasını (TR/EN/DE/RU/AR/FR/FA/NL/PL/UK/RO/IT/ES/ZH/KA) tek tıkla Bing, Yandex ve IndexNow botlarına bildirin.
                     </p>
                   </div>
                 </div>

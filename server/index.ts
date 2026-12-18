@@ -24,6 +24,7 @@ import {
   FOREIGN_SEO_LANGS,
   HIGH_INTENT_HOME_PATHS,
   TOURIST_DISTRICTS,
+  TOURIST_GUIDE_PATHS,
   TOURIST_LANDMARKS,
   buildLandmarkPath,
   buildLocalizedAreaPath,
@@ -297,13 +298,15 @@ async function startServer() {
         "malatya",
         "kahramanmaras",
         "afyonkarahisar",
+        "nevsehir",
+        "rize",
+        "artvin",
+        "edirne",
+        "canakkale",
+        "balikesir",
       ];
       const urls = [
-        `${SITE_ORIGIN}/`,
-        `${SITE_ORIGIN}/en`,
-        `${SITE_ORIGIN}/de`,
-        `${SITE_ORIGIN}/ru`,
-        `${SITE_ORIGIN}/ar`,
+        ...ALL_SEO_LANGS.map((l) => `${SITE_ORIGIN}${l === "tr" ? "/" : `/${l}`}`),
         ...Object.keys(HIGH_INTENT_HOME_PATHS).map((p) => `${SITE_ORIGIN}${p}`),
         `${SITE_ORIGIN}/en/tylenol-in-turkey`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-istanbul`,
@@ -312,10 +315,7 @@ async function startServer() {
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-izmir`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-bursa`,
         `${SITE_ORIGIN}/fr/pharmacie-de-garde-bodrum`,
-        `${SITE_ORIGIN}/en/turkey-pharmacy-medicine-guide`,
-        `${SITE_ORIGIN}/de/tuerkei-apotheke-medikamente-ratgeber`,
-        `${SITE_ORIGIN}/ru/apteki-i-analogi-lekarstv-v-turtsii`,
-        `${SITE_ORIGIN}/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya`,
+        ...ALL_SEO_LANGS.map((l) => `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[l]}`),
         `${SITE_ORIGIN}/en-yakin-hastane`,
         `${SITE_ORIGIN}/blog`,
         `${SITE_ORIGIN}/saglik-araclari`,
@@ -327,13 +327,9 @@ async function startServer() {
         `${SITE_ORIGIN}/kullanim-kosullari`,
         `${SITE_ORIGIN}/iletisim`,
         ...citiesData.map((c) => `${SITE_ORIGIN}/${toTurkishSlug(c.slug || c.name)}-nobetci-eczane`),
-        ...touristSlugs.flatMap((s) => [
-          `${SITE_ORIGIN}/en/${s}-pharmacy-on-duty`,
-          `${SITE_ORIGIN}/de/${s}-notdienst-apotheke`,
-          `${SITE_ORIGIN}/ru/${s}-dezhurnaya-apteka`,
-          `${SITE_ORIGIN}/ar/${s}-saydaliya-munawaba`,
-        ]),
-        // Priority tourist districts including Antalya Kepez (AR/EN/DE/RU) and Urfa
+        ...touristSlugs.flatMap((s) =>
+          FOREIGN_SEO_LANGS.map((lng) => `${SITE_ORIGIN}${buildLocalizedAreaPath(lng, s)}`)
+        ),
         ...TOURIST_DISTRICTS.flatMap((d) =>
           FOREIGN_SEO_LANGS.map(
             (lng) => `${SITE_ORIGIN}${buildLocalizedAreaPath(lng, d.citySlug, d.districtSlug)}`

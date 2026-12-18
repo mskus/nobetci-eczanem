@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { toTurkishSlug } from "@shared/turkeyDistricts";
 import {
+  LANG_HOME_PATHS,
+  TOURIST_GUIDE_PATHS,
   TOURIST_LANDMARKS,
   buildLandmarkPath,
   buildLocalizedAreaPath,
@@ -9,7 +11,9 @@ import {
   getLocalizedCityName,
   getLocalizedDistrictName,
   isHighIntentHomePath,
+  isRtlLang,
   parseLocalizedAreaPath,
+  type SeoLang,
 } from "@shared/internationalSeo";
 import {
   HEALTH_EDITORIAL_GUIDES,
@@ -148,7 +152,26 @@ function FormattedAddress({
   );
 }
 
+const GUIDE_CTA_TITLE: Record<SeoLang, string> = {
+  tr: "Turist İlaç Muadilleri & Eczane Rehberi",
+  en: "Turkey Medicine Equivalents (Advil, Tylenol → Parol)",
+  de: "Türkei Medikamenten-Äquivalente (Ibuprofen, Paracetamol)",
+  ru: "Аналоги лекарств в Турции (Нурофен, ТераФлю, Смекта)",
+  ar: "دليل بدائل الأدوية في تركيا (بنادول، بروفين، أوجمنتين)",
+  fr: "Équivalents médicaments en Turquie (Doliprane, Advil)",
+  fa: "راهنمای معادل داروها در ترکیه (تایلنول، ژلوفن، آنتی‌بیوتیک)",
+  nl: "Medicijn-equivalenten in Turkije (Paracetamol, Ibuprofen)",
+  pl: "Zamienniki leków w Turcji (Apap, Ibuprom, Nospa)",
+  uk: "Аналоги ліків у Туреччині (Нурофен, Парацетамол)",
+  ro: "Echivalente medicamente în Turcia (Nurofen, Paracetamol)",
+  it: "Equivalenti farmaci in Turchia (Tachipirina, Brufen)",
+  es: "Equivalentes de medicamentos en Turquía (Paracetamol, Ibuprofeno)",
+  zh: "土耳其药品对照指南（泰诺/布洛芬/抗过敏药）",
+  ka: "მედიკამენტების ანალოგები თურქეთში (პარაცეტამოლი, იბუპროფენი)",
+};
+
 function InlineListAd({ index }: { index: number }) {
+  const { lang, t } = useLanguage();
   const adConfig = useAdSense();
   const isInlineAdSenseActive =
     adConfig.adsenseEnabled &&
@@ -172,40 +195,60 @@ function InlineListAd({ index }: { index: number }) {
     );
   }
 
-  const adContents = [
-    {
-      title: "En Yakın 7/24 Acil Hastane & ASM",
-      subtitle: "Konumunuza en yakın hastane, ASM ve sağlık kabinleri.",
-      tag: "ACİL SAĞLIK",
-      cta: "En Yakın Hastaneleri Gör",
-      link: "/en-yakin-hastane",
-      highlight: "81 İl Canlı Harita",
-    },
-    {
-      title: "SGK İlaç Katkı Payı Hesapla",
-      subtitle: "Çalışan (%20), emekli (%10) ve muayene payını hesaplayın.",
-      tag: "HESAPLAMA",
-      cta: "Katkı Payı Hesapla",
-      link: "/sgk-katki-payi-hesaplayici",
-      highlight: "SGK & MEDULA",
-    },
-    {
-      title: "İlaç Rehberi & Fiyat Listesi",
-      subtitle: "Reçeteli/reçetesiz durum, fiyat/SGK ve ne işe yarar özeti.",
-      tag: "İLAÇ REHBERİ",
-      cta: "İlaç Rehberini Aç",
-      link: "/blog",
-      highlight: "8.000+ Ruhsatlı İlaç",
-    },
-    {
-      title: "112 Acil & ALO 184",
-      subtitle: "Acil durumlarda 112'yi, ilaç danışma için ALO 184'ü arayın.",
-      tag: "ACİL ÇAĞRI",
-      cta: "112 Acil Ara",
-      link: "tel:112",
-      highlight: "7/24 Ücretsiz Hat",
-    },
-  ];
+  const adContents =
+    lang !== "tr"
+      ? [
+          {
+            title: GUIDE_CTA_TITLE[lang] || GUIDE_CTA_TITLE.en,
+            subtitle: t.multilingualSeoSub,
+            tag: "TURKEY RX",
+            cta: t.navDrugGuide,
+            link: TOURIST_GUIDE_PATHS[lang],
+            highlight: "24/7 Eczane",
+          },
+          {
+            title: t.navNearestHospital,
+            subtitle: t.seoDescTemplate("Turkey"),
+            tag: "EMERGENCY",
+            cta: t.navNearestHospital,
+            link: "/en-yakin-hastane",
+            highlight: "112 · Turkey",
+          },
+        ]
+      : [
+          {
+            title: "En Yakın 7/24 Acil Hastane & ASM",
+            subtitle: "Konumunuza en yakın hastane, ASM ve sağlık kabinleri.",
+            tag: "ACİL SAĞLIK",
+            cta: "En Yakın Hastaneleri Gör",
+            link: "/en-yakin-hastane",
+            highlight: "81 İl Canlı Harita",
+          },
+          {
+            title: "SGK İlaç Katkı Payı Hesapla",
+            subtitle: "Çalışan (%20), emekli (%10) ve muayene payını hesaplayın.",
+            tag: "HESAPLAMA",
+            cta: "Katkı Payı Hesapla",
+            link: "/sgk-katki-payi-hesaplayici",
+            highlight: "SGK & MEDULA",
+          },
+          {
+            title: "İlaç Rehberi & Fiyat Listesi",
+            subtitle: "Reçeteli/reçetesiz durum, fiyat/SGK ve ne işe yarar özeti.",
+            tag: "İLAÇ REHBERİ",
+            cta: "İlaç Rehberini Aç",
+            link: "/blog",
+            highlight: "8.000+ Ruhsatlı İlaç",
+          },
+          {
+            title: "112 Acil & ALO 184",
+            subtitle: "Acil durumlarda 112'yi, ilaç danışma için ALO 184'ü arayın.",
+            tag: "ACİL ÇAĞRI",
+            cta: "112 Acil Ara",
+            link: "tel:112",
+            highlight: "7/24 Ücretsiz Hat",
+          },
+        ];
 
   const ad = adContents[(index - 1) % adContents.length];
 
@@ -219,7 +262,7 @@ function InlineListAd({ index }: { index: number }) {
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-black uppercase tracking-wider text-red-700 flex items-center gap-1.5 mb-1">
               <span className="inline-block w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-              {ad.tag} · SAĞLIK SERVİSİ
+              {ad.tag}
             </p>
             <h3 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-tight">
               {ad.title}
@@ -442,7 +485,7 @@ export default function Home() {
 
   const routeResolution = useMemo(() => {
     const clean = (location || "/").replace(/\/+$/, "") || "/";
-    if (["/", "/en", "/de", "/ru", "/ar"].includes(clean) || isHighIntentHomePath(clean)) {
+    if (Object.values(LANG_HOME_PATHS).includes(clean) || isHighIntentHomePath(clean)) {
       return {
         hasRouteParam: false,
         valid: true,
@@ -666,7 +709,7 @@ export default function Home() {
     setIsManualAreaFilter(false);
     if (routeResolution.hasRouteParam) {
       lastFetchedRouteKeyRef.current = "__home__";
-      setLocation(lang === "tr" ? "/" : `/${lang}`);
+      setLocation(LANG_HOME_PATHS[lang]);
     }
     setLoading(true);
     try {
@@ -844,7 +887,7 @@ export default function Home() {
   }
 
   return (
-    <main>
+    <main dir={isRtlLang(lang) ? "rtl" : "ltr"}>
       <TopBannerAd />
       <section className="hero-section py-1.5 sm:py-3">
         <AdRail side="left" />
@@ -1131,9 +1174,30 @@ export default function Home() {
             </div>
           </div>
 
-          {/* 5 Dilde "Eczacıya Göster" Anlık İletişim Kartı */}
-          <div className="mt-4 mb-2">
+          {/* 15 Dilde "Eczacıya Göster" Anlık İletişim Kartı + Turist İlaç Rehberi */}
+          <div className="mt-4 mb-2 space-y-2.5">
             <ShowPharmacistBanner />
+            {lang !== "tr" && (
+              <Link
+                href={TOURIST_GUIDE_PATHS[lang]}
+                className="block rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-3.5 sm:p-4 shadow-xs hover:border-emerald-400 hover:shadow-sm transition-all"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                      {t.navDrugGuide}
+                    </p>
+                    <p className="text-sm sm:text-base font-extrabold text-slate-900">
+                      {GUIDE_CTA_TITLE[lang]}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 self-start sm:self-center">
+                    <span>{t.navDrugGuide}</span>
+                    <ArrowRight size={14} />
+                  </span>
+                </div>
+              </Link>
+            )}
           </div>
 
           {/* Results layout */}
@@ -1473,15 +1537,23 @@ export default function Home() {
             <h3 className="text-xs font-black text-gray-700 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
               <Plane size={14} className="text-red-600" />
               <span>
-                {lang === "tr"
-                  ? "Popüler Bölgeler & Havalimanları"
-                  : lang === "de"
-                  ? "Flughäfen & Urlaubsorte"
-                  : lang === "ru"
-                  ? "Аэропорты и курорты"
-                  : lang === "ar"
-                  ? "المطارات والمنتجعات"
-                  : "Airports & Resorts"}
+                {({
+                  tr: "Popüler Bölgeler & Havalimanları",
+                  en: "Airports & Resorts",
+                  de: "Flughäfen & Urlaubsorte",
+                  ru: "Аэропорты и курорты",
+                  ar: "المطارات والمنتجعات",
+                  fr: "Aéroports & Stations balnéaires",
+                  fa: "فرودگاه‌ها و مناطق توریستی",
+                  nl: "Luchthavens & Badplaatsen",
+                  pl: "Lotniska i Kurorty",
+                  uk: "Аеропорти та курорти",
+                  ro: "Aeroporturi și Stațiuni",
+                  it: "Aeroporti e Località Turistiche",
+                  es: "Aeropuertos y Zonas Turísticas",
+                  zh: "热门机场与度假胜地",
+                  ka: "აეროპორტები და კურორტები",
+                } as Record<SeoLang, string>)[lang]}
               </span>
             </h3>
             <div className="flex flex-wrap gap-1.5">

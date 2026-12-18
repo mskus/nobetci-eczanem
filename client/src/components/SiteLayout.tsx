@@ -48,45 +48,78 @@ export function Brand() {
 
 export function ProminentLanguageBar({ compact = false }: { compact?: boolean }) {
   const { lang, setLang } = useLanguage();
+  const primaryLangs = SUPPORTED_LANGUAGES.slice(0, 5);
+  const extraLangs = SUPPORTED_LANGUAGES.slice(5);
+  const isExtraActive = extraLangs.some((l) => l.code === lang);
+  const [showAllLangs, setShowAllLangs] = useState(isExtraActive);
+
+  useEffect(() => {
+    if (isExtraActive) setShowAllLangs(true);
+  }, [isExtraActive]);
+
+  const renderLangBtn = (item: (typeof SUPPORTED_LANGUAGES)[number]) => {
+    const active = lang === item.code;
+    return (
+      <button
+        key={item.code}
+        type="button"
+        onClick={() => setLang(item.code)}
+        className={`notranslate cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-xl font-black transition-all whitespace-nowrap shrink-0 ${
+          compact ? "px-2 py-1 text-xs" : "px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+        } ${
+          active
+            ? "bg-red-600 text-white shadow-md ring-2 ring-red-300"
+            : "bg-white text-slate-800 hover:bg-red-50 hover:text-red-700 border border-slate-200"
+        }`}
+        title={`${item.nativeName} (${item.label})`}
+        aria-label={`${item.nativeName} (${item.label})`}
+      >
+        <img
+          src={item.flagUrl}
+          alt={`${item.label} flag`}
+          className="w-5 h-3.5 sm:w-5.5 sm:h-4 rounded-[3px] object-cover shadow-2xs border border-black/15 shrink-0"
+          loading="eager"
+        />
+        <span className="font-black text-xs tracking-wide">{item.shortLabel}</span>
+      </button>
+    );
+  };
 
   return (
     <div
-      className={`notranslate flex items-center justify-center gap-1.5 sm:gap-2.5 ${
-        compact ? "py-0.5" : "py-1.5 px-3 bg-slate-100/90 border border-slate-200/90 rounded-2xl shadow-2xs"
+      className={`notranslate flex flex-col items-center gap-1.5 max-w-full ${
+        compact
+          ? "py-0.5"
+          : "py-1.5 px-2.5 sm:px-3 bg-slate-100/90 border border-slate-200/90 rounded-2xl shadow-2xs"
       }`}
       role="group"
       aria-label="Language selection / Dil seçimi"
     >
-      {SUPPORTED_LANGUAGES.map((item) => {
-        const active = lang === item.code;
-        return (
-          <button
-            key={item.code}
-            type="button"
-            onClick={() => setLang(item.code)}
-            className={`notranslate cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-xl font-black transition-all whitespace-nowrap shrink-0 ${
-              compact
-                ? "px-2 py-1 text-xs"
-                : "px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm"
-            } ${
-              active
-                ? "bg-red-600 text-white shadow-md ring-2 ring-red-300 scale-102"
-                : "bg-white text-slate-800 hover:bg-red-50 hover:text-red-700 border border-slate-200"
-            }`}
-            title={`${item.nativeName} (${item.label})`}
-            aria-label={`${item.nativeName} (${item.label})`}
-          >
-            {/* Real Colored Flag Icon */}
-            <img
-              src={item.flagUrl}
-              alt={`${item.label} flag`}
-              className="w-5 h-3.5 sm:w-6 sm:h-4 rounded-[3px] object-cover shadow-2xs border border-black/15 shrink-0"
-              loading="eager"
-            />
-            <span className="font-black text-xs sm:text-sm tracking-wide">{item.shortLabel}</span>
-          </button>
-        );
-      })}
+      <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
+        {primaryLangs.map(renderLangBtn)}
+        <button
+          type="button"
+          onClick={() => setShowAllLangs((prev) => !prev)}
+          aria-expanded={showAllLangs}
+          className={`notranslate cursor-pointer inline-flex items-center justify-center gap-1 rounded-xl font-black transition-all whitespace-nowrap shrink-0 border ${
+            compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1.5 text-xs"
+          } ${
+            showAllLangs || isExtraActive
+              ? "bg-slate-900 text-white border-slate-900"
+              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-200"
+          }`}
+          title="10 ek turist dili (FR, IR, NL, PL, UA, RO, IT, ES, CN, GE)"
+        >
+          <Globe2 size={13} className="shrink-0" />
+          <span>{showAllLangs ? "−10" : "+10"}</span>
+        </button>
+      </div>
+
+      {showAllLangs && (
+        <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 pt-1 border-t border-slate-200/80 w-full">
+          {extraLangs.map(renderLangBtn)}
+        </div>
+      )}
     </div>
   );
 }

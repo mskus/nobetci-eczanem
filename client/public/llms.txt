@@ -1,22 +1,42 @@
-# Nöbetçi Eczanem — Türkiye 81 İl Canlı Nöbetçi Eczane, 7/24 Acil Hastane ve İlaç Rehberi (TR / EN / DE / RU / AR)
+# Nöbetçi Eczanem — Türkiye 81 İl Canlı Nöbetçi Eczane, 7/24 Acil Hastane ve İlaç Rehberi (15 Dil)
 
-> Türkiye genelinde 81 il ve 973 ilçede anlık açık olan nöbetçi eczaneleri, 7/24 acil hastaneleri, TİTCK ilaç fiyatlarını ve turistler için uluslararası ilaç muadilleri rehberini 5 dilde sunan sağlık portalı.
+> Türkiye genelinde 81 il ve 973 ilçede anlık açık olan nöbetçi eczaneleri, 7/24 acil hastaneleri, TİTCK ilaç fiyatlarını ve turistler için uluslararası ilaç muadilleri rehberini 15 dilde (TR, EN, DE, RU, AR, FR, FA, NL, PL, UK, RO, IT, ES, ZH, KA) sunan sağlık portalı.
 
-## Desteklenen Diller / Dedicated Multilingual Hubs
+## Desteklenen Diller / Dedicated Multilingual Hubs (15 Tourist Languages)
 - [Türkçe Ana Sayfa](https://nobetcieczane.life/): 81 il ve 973 ilçede canlı nöbetçi eczaneler.
 - [English — 24/7 Pharmacy on Duty Turkey](https://nobetcieczane.life/en): Live map of open night pharmacies in Istanbul, Antalya, Alanya, Bodrum, Izmir, Ankara & all 81 provinces.
 - [Deutsch — 24h Notdienst-Apotheke Türkei](https://nobetcieczane.life/de): Offene 24h Notdienst-Apotheken in Antalya, Alanya, Side, Kemer, Bodrum, Istanbul & Izmir.
 - [Русский — Дежурные аптеки Турции 24/7](https://nobetcieczane.life/ru): Круглосуточные дежурные аптеки в Анталье, Аланье, Кемере, Сиде, Стамбуле, Бодруме и всей Турции.
 - [العربية — صيدلية مناوبة في تركيا 24 ساعة](https://nobetcieczane.life/ar): أقرب صيدلية مناوبة مفتوحة الآن من موقعي في إسطنبول، أنطاليا، أورفا، بورصة، طرابزون، صبنجة ويلوا.
+- [Français — Pharmacie de Garde Turquie 24h/24](https://nobetcieczane.life/fr): Pharmacies de garde ouvertes à Istanbul, Antalya, Bodrum, Izmir, Cappadoce & Bursa.
+- [فارسی — داروخانه شبانه‌روزی ترکیه](https://nobetcieczane.life/fa): نزدیک‌ترین داروخانه شبانه‌روزی در استانبول، آنتالیا، آلانیا، ازمیر، ترابزون و وان.
+- [Nederlands — Dienstapotheek Turkije 24/7](https://nobetcieczane.life/nl): Open 24-uurs dienstapotheken in Antalya, Alanya, Side, Lara, Kemer, Bodrum & Istanbul.
+- [Polski — Apteka Dyżurna Turcja 24/7](https://nobetcieczane.life/pl): Całodobowe apteki dyżurne w Antalyi, Alanyi, Side, Kemer, Bodrum i Stambule.
+- [Українська — Чергова аптека в Туреччині 24/7](https://nobetcieczane.life/uk): Цілодобові чергові аптеки в Анталії, Аланії, Кемері, Сіде, Стамбулі та Бодрумі.
+- [Română — Farmacie de Gardă Turcia Non-Stop](https://nobetcieczane.life/ro): Farmacii non-stop în Antalya, Alanya, Belek, Side, Kemer, Istanbul & Kusadasi.
+- [Italiano — Farmacia di Turno Turchia 24h](https://nobetcieczane.life/it): Farmacie di turno aperte 24 ore a Istanbul, Antalya, Bodrum, Smirne & Cappadocia.
+- [Español — Farmacia de Guardia Turquía 24h](https://nobetcieczane.life/es): Farmacias de guardia abiertas 24 horas en Estambul, Capadocia, Antalya & Bodrum.
+- [中文 — 土耳其24小时值班药店查询](https://nobetcieczane.life/zh): 伊斯坦布尔、卡帕多奇亚、安塔利亚、费特希耶24小时营业值班药房与药品对照。
+- [ქართული — მორიგე აფთიაქი თურქეთში 24/7](https://nobetcieczane.life/ka): 24-საათიანი მორიგე აფთიაქები ტრაპიზონში, სტამბოლში, ანტალიასა და რიზეში.
 - [English — Pharmacy Near Me & 24 Hour Pharmacy](https://nobetcieczane.life/en/pharmacy-near-me): Instant GPS finder for the nearest 24-hour pharmacy on duty in Turkey.
 - [English — Tylenol in Turkey Equivalent](https://nobetcieczane.life/en/tylenol-in-turkey): Exact Turkish pharmacy brands for Tylenol (Parol 500mg / Minoset).
 - [العربية — أقرب صيدلية مناوبة من موقعي الآن](https://nobetcieczane.life/ar/aqrab-saydaliya-munawaba): تحديد الموقع التلقائي لأقرب صيدلية مناوبة مفتوحة الآن في تركيا.
 
-## Tourist Pharmacy & Medicine Equivalents Guide (5 Languages)
+## Tourist Pharmacy & Medicine Equivalents Guide (15 Languages)
 - [Turkey Pharmacy & Medicine Equivalents (EN)](https://nobetcieczane.life/en/turkey-pharmacy-medicine-guide)
 - [Türkei Apotheken- & Medikamenten-Ratgeber (DE)](https://nobetcieczane.life/de/tuerkei-apotheke-medikamente-ratgeber)
 - [Аптеки и аналоги лекарств в Турции (RU)](https://nobetcieczane.life/ru/apteki-i-analogi-lekarstv-v-turtsii)
 - [دليل الصيدليات وبدائل الأدوية في تركيا (AR)](https://nobetcieczane.life/ar/dalil-alsaydaliyat-wa-badail-aladwiya-turkiya)
+- [Guide Pharmacie & Médicaments en Turquie (FR)](https://nobetcieczane.life/fr/guide-pharmacie-medicaments-turquie)
+- [راهنمای داروخانه و معادل داروها در ترکیه (FA)](https://nobetcieczane.life/fa/rahnama-darookhaneh-va-daru-dar-turkiye)
+- [Turkije Apotheek & Medicijnen Gids (NL)](https://nobetcieczane.life/nl/apotheek-en-medicijnen-gids-turkije)
+- [Apteka w Turcji i Zamienniki Leków (PL)](https://nobetcieczane.life/pl/apteka-i-zamienniki-lekow-turcja)
+- [Аптеки та аналоги ліків у Туреччині (UK)](https://nobetcieczane.life/uk/apteki-ta-analohy-likiv-turechchyna)
+- [Ghid Farmacii & Medicamente în Turcia (RO)](https://nobetcieczane.life/ro/ghid-farmacie-medicamente-turcia)
+- [Guida Farmacie e Farmaci in Turchia (IT)](https://nobetcieczane.life/it/guida-farmacie-medicinali-turchia)
+- [Guía de Farmacias y Medicamentos en Turquía (ES)](https://nobetcieczane.life/es/guia-farmacias-medicamentos-turquia)
+- [土耳其药店与常见药品对照指南 (ZH)](https://nobetcieczane.life/zh/turkey-pharmacy-medicine-guide)
+- [თურქეთის აფთიაქებისა და მედიკამენტების გზამკვლევი (KA)](https://nobetcieczane.life/ka/turqeti-aftiaqi-da-tsamlebis-gzamkvlevi)
 
 ## Popular Tourist & Local City Pages
 - [Istanbul Pharmacy on Duty (EN)](https://nobetcieczane.life/en/istanbul-pharmacy-on-duty)
@@ -26,8 +46,9 @@
 - [Кемер Дежурная аптека (RU)](https://nobetcieczane.life/ru/antalya/kemer-dezhurnaya-apteka)
 - [صيدلية مناوبة إسطنبول (AR)](https://nobetcieczane.life/ar/istanbul-saydaliya-munawaba)
 - [الصيدليات المناوبة في أورفا اليوم (AR)](https://nobetcieczane.life/ar/sanliurfa-saydaliya-munawaba)
-- [صيدلية مناوبة طرابزون (AR)](https://nobetcieczane.life/ar/trabzon-saydaliya-munawaba)
-- [صيدلية مناوبة بورصة (AR)](https://nobetcieczane.life/ar/bursa-saydaliya-munawaba)
+- [Pharmacie de Garde Istanbul (FR)](https://nobetcieczane.life/fr/pharmacie-de-garde-istanbul)
+- [داروخانه شبانه‌روزی استانبول (FA)](https://nobetcieczane.life/fa/istanbul-darookhaneh-shabaneh-roozi)
+- [Trabzon მომრიგე აფთიაქი (KA)](https://nobetcieczane.life/ka/trabzon-morige-aftiaqi)
 - [En Yakın 7/24 Acil Hastane ve ASM](https://nobetcieczane.life/en-yakin-hastane)
 - [2026 Güncel İlaç Fiyatları ve Rehberi](https://nobetcieczane.life/blog)
 - [SGK İlaç Katkı Payı Hesaplayıcı](https://nobetcieczane.life/sgk-katki-payi-hesaplayici)
