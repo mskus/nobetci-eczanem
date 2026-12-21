@@ -1,6 +1,25 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import {
+  buildAnalyticsReport,
+  mergeSessionRecords,
+  sanitizePathname,
+  sanitizeSearchTerm,
+  sanitizeShortToken,
+  SUPPORTED_ANALYTICS_LANGS,
+  VALID_PLATFORMS,
+  VALID_SCREEN_BUCKETS,
+  VALID_SEARCH_ORIGINS,
+  VALID_TRAFFIC_SOURCES,
+  type AnalyticsPeriodKey,
+  type AnalyticsPlatform,
+  type AnalyticsScreenBucket,
+  type AnalyticsSearchOrigin,
+  type AnalyticsSessionRecord,
+  type AnalyticsSummaryReport,
+  type AnalyticsTrafficSource,
+} from "../../shared/analyticsSummary";
 
 const DATA_DIR = path.resolve(process.cwd(), "server", "runtime");
 const LEGACY_DATA_DIR = path.resolve(process.cwd(), "server", "data");
@@ -1017,140 +1036,106 @@ export function deleteMobileAppUploadedFile(id: string): {
   return { ok: true, config: current };
 }
 
-// --- 5. Analytics & User Sessions ---
-export interface UserSessionEvent {
-  sessionId: string;
-  page: string;
-  city?: string;
-  district?: string;
-  deviceType: "mobile" | "desktop" | "tablet";
-  browser?: string;
-  os?: string;
-  durationSeconds: number;
-  timestamp: string;
-  ip?: string;
-}
-
-export interface AnalyticsSummary {
-  totalVisitors: number;
-  todayVisitors: number;
-  thisMonthVisitors: number;
-  avgDurationSeconds: number;
-  pageviews: Record<string, number>;
-  cities: Record<string, number>;
-  devices: {
-    mobile: number;
-    desktop: number;
-    tablet: number;
-  };
-  dailyTrend: Array<{ date: string; visitors: number; pageviews: number }>;
-  recentSessions: UserSessionEvent[];
-}
+// --- 5. Analytics & User Sessions (KVKK-Compliant: Zero IP / Zero PII) ---
+export type UserSessionEvent = AnalyticsSessionRecord;
+export type AnalyticsSummary = AnalyticsSummaryReport;
 
 interface AnalyticsStore {
   sessions: UserSessionEvent[];
 }
 
+function stripLegacyPii(raw: Record<string, unknown>): UserSessionEvent | null {
+  const sessionId = sanitizeShortToken(raw.sessionId, 80);
+  if (!sessionId) return null;
+
+  const deviceRaw = raw.deviceType;
+  const deviceType =
+    deviceRaw === "desktop" || deviceRaw === "tablet" ? deviceRaw : "mobile";
+
+  const langRaw = sanitizeShortToken(raw.lang, 16).toLowerCase();
+  const platRaw = String(raw.platform || "") as AnalyticsPlatform;
+  const screenRaw = String(raw.screenBucket || "") as AnalyticsScreenBucket;
+  const sourceRaw = String(raw.trafficSource || "") as AnalyticsTrafficSource;
+  const originRaw = String(raw.entrySearchOrigin || "") as AnalyticsSearchOrigin;
+
+  const entrySearch = sanitizeSearchTerm(raw.entrySearchTerm, 80);
+  const siteSearch = sanitizeSearchTerm(raw.siteSearchTerm, 80);
+
+  return {
+    sessionId,
+    page: sanitizePathname(raw.page || "/"),
+    landingPage: raw.landingPage ? sanitizePathname(raw.landingPage) : undefined,
+    city: raw.city ? sanitizeShortToken(raw.city, 60) : undefined,
+    district: raw.district ? sanitizeShortToken(raw.district, 60) : undefined,
+    lang: SUPPORTED_ANALYTICS_LANGS.has(langRaw) ? langRaw : undefined,
+    browserLang: raw.browserLang ? sanitizeShortToken(raw.browserLang, 20) : undefined,
+    deviceType,
+    browser: raw.browser ? sanitizeShortToken(raw.browser, 40) : undefined,
+    os: raw.os ? sanitizeShortToken(raw.os, 40) : undefined,
+    platform: VALID_PLATFORMS.has(platRaw) ? platRaw : undefined,
+    screenBucket: VALID_SCREEN_BUCKETS.has(screenRaw) ? screenRaw : undefined,
+    trafficSource: VALID_TRAFFIC_SOURCES.has(sourceRaw) ? sourceRaw : undefined,
+    referrerDomain: raw.referrerDomain
+      ? sanitizeShortToken(raw.referrerDomain, 80).toLowerCase()
+      : undefined,
+    utmSource: raw.utmSource ? sanitizeShortToken(raw.utmSource, 40) : undefined,
+    utmMedium: raw.utmMedium ? sanitizeShortToken(raw.utmMedium, 40) : undefined,
+    utmCampaign: raw.utmCampaign ? sanitizeShortToken(raw.utmCampaign, 60) : undefined,
+    entrySearchTerm: entrySearch || undefined,
+    entrySearchOrigin: VALID_SEARCH_ORIGINS.has(originRaw) ? originRaw : undefined,
+    siteSearchTerm: siteSearch || undefined,
+    pageCount: Math.min(500, Math.max(1, Math.round(Number(raw.pageCount) || 1))),
+    durationSeconds: Math.min(86400, Math.max(0, Math.round(Number(raw.durationSeconds) || 0))),
+    timestamp: typeof raw.timestamp === "string" && raw.timestamp ? raw.timestamp : new Date().toISOString(),
+    createdAt: typeof raw.createdAt === "string" && raw.createdAt ? raw.createdAt : undefined,
+  };
+}
+
 export function getAnalyticsStore(): AnalyticsStore {
-  return ensureFile<AnalyticsStore>("analytics.json", { sessions: [] });
+  const rawStore = ensureFile<{ sessions?: Array<Record<string, unknown>> }>("analytics.json", {
+    sessions: [],
+  });
+  const cleaned = (rawStore.sessions || [])
+    .map((item) => stripLegacyPii(item))
+    .filter((item): item is UserSessionEvent => item !== null);
+  return { sessions: cleaned };
 }
 
 export function recordSessionEvent(event: UserSessionEvent) {
+  const cleanEvent = stripLegacyPii(event as unknown as Record<string, unknown>);
+  if (!cleanEvent) return;
+
   const store = getAnalyticsStore();
-  store.sessions.unshift(event);
-  if (store.sessions.length > 2000) {
-    store.sessions = store.sessions.slice(0, 2000);
-  }
-  saveFile("analytics.json", store);
+  // Upsert by sessionId so heartbeats update duration/page instead of duplicating visitor records
+  const merged = mergeSessionRecords([cleanEvent], store.sessions);
+  const capped = merged.length > 5000 ? merged.slice(0, 5000) : merged;
+  saveFile("analytics.json", { sessions: capped });
 }
 
 export function clearAnalyticsStore() {
   saveFile("analytics.json", { sessions: [] });
 }
 
-export function getAnalyticsReport(): AnalyticsSummary {
+export function deleteAnalyticsSessions(sessionIds: string[]): number {
+  const idSet = new Set(sessionIds.map((s) => String(s || "").trim()).filter(Boolean));
+  if (idSet.size === 0) return 0;
   const store = getAnalyticsStore();
-  const now = new Date();
-  const todayStr = now.toISOString().split("T")[0];
-  const thisMonthStr = todayStr.substring(0, 7);
-
-  const sessions = store.sessions || [];
-
-  const uniqueSessionIds = new Set<string>();
-  const todaySessionIds = new Set<string>();
-  const thisMonthSessionIds = new Set<string>();
-  const sessionMaxDuration = new Map<string, number>();
-
-  const pageviews: Record<string, number> = {};
-  const cities: Record<string, number> = {};
-  const devices = { mobile: 0, desktop: 0, tablet: 0 };
-  const dailyMap: Record<string, { visitors: Set<string>; pageviews: number }> = {};
-
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000);
-    const ds = d.toISOString().split("T")[0];
-    dailyMap[ds] = { visitors: new Set(), pageviews: 0 };
+  const remaining = store.sessions.filter((s) => !idSet.has(s.sessionId));
+  const deletedCount = store.sessions.length - remaining.length;
+  if (deletedCount > 0) {
+    saveFile("analytics.json", { sessions: remaining });
   }
+  return deletedCount;
+}
 
-  sessions.forEach((s) => {
-    uniqueSessionIds.add(s.sessionId);
-    const sDate = s.timestamp ? s.timestamp.split("T")[0] : todayStr;
-    const sMonth = sDate.substring(0, 7);
+export function getAnalyticsSessions(maxCount = 500): UserSessionEvent[] {
+  const store = getAnalyticsStore();
+  return store.sessions.slice(0, Math.min(2000, Math.max(1, maxCount)));
+}
 
-    if (sDate === todayStr) todaySessionIds.add(s.sessionId);
-    if (sMonth === thisMonthStr) thisMonthSessionIds.add(s.sessionId);
-
-    if (s.durationSeconds > 0) {
-      const prev = sessionMaxDuration.get(s.sessionId) || 0;
-      if (s.durationSeconds > prev) {
-        sessionMaxDuration.set(s.sessionId, s.durationSeconds);
-      }
-    }
-
-    const pg = s.page || "/";
-    pageviews[pg] = (pageviews[pg] || 0) + 1;
-
-    const c = s.city || "Belirtilmedi";
-    cities[c] = (cities[c] || 0) + 1;
-
-    if (s.deviceType === "mobile") devices.mobile++;
-    else if (s.deviceType === "tablet") devices.tablet++;
-    else devices.desktop++;
-
-    if (!dailyMap[sDate]) {
-      dailyMap[sDate] = { visitors: new Set(), pageviews: 0 };
-    }
-    dailyMap[sDate].visitors.add(s.sessionId);
-    dailyMap[sDate].pageviews++;
-  });
-
-  let totalDuration = 0;
-  sessionMaxDuration.forEach((v) => {
-    totalDuration += v;
-  });
-  const avgDurationSeconds =
-    sessionMaxDuration.size > 0 ? Math.round(totalDuration / sessionMaxDuration.size) : 0;
-
-  const dailyTrend = Object.keys(dailyMap)
-    .sort()
-    .slice(-7)
-    .map((d) => ({
-      date: d,
-      visitors: dailyMap[d].visitors.size,
-      pageviews: dailyMap[d].pageviews,
-    }));
-
-  return {
-    totalVisitors: uniqueSessionIds.size,
-    todayVisitors: todaySessionIds.size,
-    thisMonthVisitors: thisMonthSessionIds.size,
-    avgDurationSeconds,
-    pageviews,
-    cities,
-    devices,
-    dailyTrend,
-    recentSessions: sessions.slice(0, 50),
-  };
+export function getAnalyticsReport(period: AnalyticsPeriodKey = "all"): AnalyticsSummary {
+  const store = getAnalyticsStore();
+  return buildAnalyticsReport(store.sessions, period);
 }
 
 export function getFirebasePublicConfig(): {

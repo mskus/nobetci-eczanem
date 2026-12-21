@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { InContentAd } from "@/components/SiteLayout";
+import { trackSiteSearch } from "@/lib/analyticsTracker";
 import {
   LANG_HOME_PATHS,
   TOURIST_CITY_NAMES,
@@ -684,6 +685,13 @@ export default function TouristMedicineGuide() {
       );
     }
   }, [copy, isTylenolLanding]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length >= 2) {
+      trackSiteSearch(trimmed, `Medicine(${lang.toUpperCase()})`);
+    }
+  }, [query, lang]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();

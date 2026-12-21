@@ -23,13 +23,17 @@ describe("Firestore Security Rules Static & Dirty Dozen Verification", () => {
     expect(rules).toContain("exists(/databases/$(database)/documents/admins/$(request.auth.uid))");
   });
 
-  it("blocks shadow fields, backdated timestamps, and public analytics scraping", () => {
+  it("blocks shadow fields, PII/IP injection, backdated timestamps, and public analytics scraping", () => {
     const rules = fs.readFileSync(RULES_PATH, "utf-8");
-    // Dirty Dozen #1, #2, #3, #4
+    // Dirty Dozen #1, #2, #3, #4 + KVKK zero-IP guarantee
     expect(rules).toContain("isValidAnalyticsSession(incoming())");
     expect(rules).toContain("incoming().createdAt == request.time");
     expect(rules).toContain("incoming().updatedAt == request.time");
     expect(rules).toContain("incoming().durationSeconds >= existing().durationSeconds");
+    expect(rules).toContain("incoming().pageCount >= existing().pageCount");
+    expect(rules).toContain("'trafficSource'");
+    expect(rules).toContain("'entrySearchTerm'");
+    expect(rules).not.toContain("'ip'");
     expect(rules).toMatch(/allow list: if isAdmin\(\) && request\.query\.limit != null && request\.query\.limit <= 500/);
   });
 

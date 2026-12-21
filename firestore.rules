@@ -47,19 +47,43 @@ service cloud.firestore {
     }
 
     // --- Entity Validation Blueprints ---
+    // KVKK-compliant anonymous analytics: ZERO IP / email / phone fields permitted
     function isValidAnalyticsSession(data) {
       return data.keys().hasAll(['sessionId', 'page', 'deviceType', 'durationSeconds', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'sessionId', 'page', 'city', 'district', 'deviceType', 'browser', 'os',
+          'sessionId', 'page', 'landingPage', 'city', 'district',
+          'lang', 'browserLang', 'deviceType', 'browser', 'os',
+          'platform', 'screenBucket', 'trafficSource', 'referrerDomain',
+          'utmSource', 'utmMedium', 'utmCampaign',
+          'entrySearchTerm', 'entrySearchOrigin', 'siteSearchTerm', 'pageCount',
           'durationSeconds', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.sessionId)
         && isValidShortText(data.page, 1, 200)
+        && (!('landingPage' in data) || isValidShortText(data.landingPage, 1, 200))
         && (!('city' in data) || isValidShortText(data.city, 0, 60))
         && (!('district' in data) || isValidShortText(data.district, 0, 60))
+        && (!('lang' in data) || data.lang in [
+          'tr', 'en', 'de', 'ar', 'ru', 'fr', 'fa', 'nl', 'pl', 'uk', 'ro', 'it', 'es', 'zh', 'ka'
+        ])
+        && (!('browserLang' in data) || isValidShortText(data.browserLang, 0, 20))
         && data.deviceType in ['mobile', 'desktop', 'tablet']
         && (!('browser' in data) || isValidShortText(data.browser, 0, 40))
         && (!('os' in data) || isValidShortText(data.os, 0, 40))
+        && (!('platform' in data) || data.platform in ['web', 'pwa', 'android_app', 'ios_app'])
+        && (!('screenBucket' in data) || data.screenBucket in ['xs', 'sm', 'md', 'lg', 'xl'])
+        && (!('trafficSource' in data) || data.trafficSource in [
+          'google_organic', 'yandex_organic', 'bing_organic', 'duckduckgo_organic',
+          'social', 'direct', 'referral', 'paid_campaign', 'native_app'
+        ])
+        && (!('referrerDomain' in data) || isValidShortText(data.referrerDomain, 0, 80))
+        && (!('utmSource' in data) || isValidShortText(data.utmSource, 0, 40))
+        && (!('utmMedium' in data) || isValidShortText(data.utmMedium, 0, 40))
+        && (!('utmCampaign' in data) || isValidShortText(data.utmCampaign, 0, 60))
+        && (!('entrySearchTerm' in data) || isValidShortText(data.entrySearchTerm, 0, 80))
+        && (!('entrySearchOrigin' in data) || data.entrySearchOrigin in ['referrer_query', 'seo_landing', 'utm_term'])
+        && (!('siteSearchTerm' in data) || isValidShortText(data.siteSearchTerm, 0, 80))
+        && (!('pageCount' in data) || (data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 500))
         && data.durationSeconds is int
         && data.durationSeconds >= 0
         && data.durationSeconds <= 86400
@@ -175,7 +199,7 @@ service cloud.firestore {
 
     // --- Collection Rules ---
 
-    // 1. Visitor Sessions & Analytics Logs
+    // 1. Visitor Sessions & Analytics Logs (KVKK-Compliant)
     match /analytics_sessions/{sessionId} {
       allow get: if isValidId(sessionId) && isAdmin();
       allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 500;
@@ -192,8 +216,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().durationSeconds >= existing().durationSeconds
+        && (!('pageCount' in existing()) || ('pageCount' in incoming() && incoming().pageCount >= existing().pageCount))
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'page', 'city', 'district', 'durationSeconds', 'updatedAt'
+          'page', 'city', 'district', 'lang', 'siteSearchTerm', 'pageCount', 'durationSeconds', 'updatedAt'
         ]);
 
       allow delete: if isValidId(sessionId) && isAdmin();

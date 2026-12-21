@@ -2,19 +2,25 @@
   "entities": {
     "AnalyticsSession": {
       "title": "AnalyticsSession",
-      "description": "Visitor session telemetry and regional analytics entry stored persistently in Firestore",
+      "description": "KVKK-compliant anonymous visitor session telemetry (zero IP / zero PII) stored persistently in Firestore",
       "type": "object",
       "properties": {
         "sessionId": {
           "type": "string",
-          "description": "Unique client session identifier",
+          "description": "Ephemeral per-tab anonymous session identifier",
           "minLength": 4,
           "maxLength": 80,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "page": {
           "type": "string",
-          "description": "Current visited pathname",
+          "description": "Current visited pathname (query string stripped)",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "landingPage": {
+          "type": "string",
+          "description": "Initial entry pathname for the session",
           "minLength": 1,
           "maxLength": 200
         },
@@ -28,6 +34,16 @@
           "description": "Detected or selected district",
           "maxLength": 60
         },
+        "lang": {
+          "type": "string",
+          "description": "Active site UI / route language code",
+          "enum": ["tr", "en", "de", "ar", "ru", "fr", "fa", "nl", "pl", "uk", "ro", "it", "es", "zh", "ka"]
+        },
+        "browserLang": {
+          "type": "string",
+          "description": "Browser locale code (e.g. tr-TR, en-US)",
+          "maxLength": 20
+        },
         "deviceType": {
           "type": "string",
           "enum": ["mobile", "desktop", "tablet"]
@@ -39,6 +55,54 @@
         "os": {
           "type": "string",
           "maxLength": 40
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["web", "pwa", "android_app", "ios_app"]
+        },
+        "screenBucket": {
+          "type": "string",
+          "enum": ["xs", "sm", "md", "lg", "xl"]
+        },
+        "trafficSource": {
+          "type": "string",
+          "enum": [
+            "google_organic",
+            "yandex_organic",
+            "bing_organic",
+            "duckduckgo_organic",
+            "social",
+            "direct",
+            "referral",
+            "paid_campaign",
+            "native_app"
+          ]
+        },
+        "referrerDomain": {
+          "type": "string",
+          "description": "Referrer hostname only (never full URL)",
+          "maxLength": 80
+        },
+        "utmSource": { "type": "string", "maxLength": 40 },
+        "utmMedium": { "type": "string", "maxLength": 40 },
+        "utmCampaign": { "type": "string", "maxLength": 60 },
+        "entrySearchTerm": {
+          "type": "string",
+          "description": "KVKK-scrubbed search query or SEO landing intent",
+          "maxLength": 80
+        },
+        "entrySearchOrigin": {
+          "type": "string",
+          "enum": ["referrer_query", "seo_landing", "utm_term"]
+        },
+        "siteSearchTerm": {
+          "type": "string",
+          "description": "KVKK-scrubbed in-site search term (medicine, hospital, etc.)",
+          "maxLength": 80
+        },
+        "pageCount": {
+          "type": "integer",
+          "description": "Monotonic page count in session (1-500)"
         },
         "durationSeconds": {
           "type": "integer",

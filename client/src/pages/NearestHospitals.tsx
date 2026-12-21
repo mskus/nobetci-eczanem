@@ -21,6 +21,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
 import { escapeHtml, normalizeTurkishPhone } from "@shared/turkeyTime";
+import { trackSiteSearch } from "@/lib/analyticsTracker";
 import {
   HealthFacility,
   FacilityType,
@@ -478,6 +479,13 @@ export default function NearestHospitals() {
     osmFacilities,
     isManualAreaFilter,
   ]);
+
+  useEffect(() => {
+    const trimmed = searchTerm.trim();
+    if (trimmed.length >= 2) {
+      trackSiteSearch(trimmed, "Hastane");
+    }
+  }, [searchTerm]);
 
   const filteredFacilities = useMemo(() => {
     if (!searchTerm.trim()) {

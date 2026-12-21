@@ -18,6 +18,7 @@ import { MEDICINES_DATABASE, type MedicineItem } from "@/lib/medicineData";
 import { PAINKILLER_GUIDE } from "@/lib/painkillerData";
 import { HEALTH_EDITORIAL_GUIDES } from "@shared/editorialGuides";
 import { InContentAd } from "@/components/SiteLayout";
+import { trackSiteSearch } from "@/lib/analyticsTracker";
 
 interface PortalMedicineItem {
   id: string;
@@ -150,7 +151,11 @@ export default function Blog() {
   // Debounce live search input
   useEffect(() => {
     const id = window.setTimeout(() => {
-      setDebouncedQuery(searchTerm.trim());
+      const trimmed = searchTerm.trim();
+      setDebouncedQuery(trimmed);
+      if (trimmed.length >= 2) {
+        trackSiteSearch(trimmed, "İlaç");
+      }
     }, 240);
     return () => window.clearTimeout(id);
   }, [searchTerm]);

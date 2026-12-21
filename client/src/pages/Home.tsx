@@ -85,6 +85,10 @@ import {
   type RawPharmacy,
   type DayDutyGroup,
 } from "@/lib/pharmacyService";
+import PharmacyMedicineSearchBar, {
+  type PharmacyQuickFilter,
+  type SelectedMedicineInfo,
+} from "@/components/PharmacyMedicineSearchBar";
 
 // Phone normalization handled via @shared/turkeyTime normalizeTurkishPhone
 
@@ -288,12 +292,14 @@ function PharmacyCard({
   selected,
   onSelect,
   userLocation,
+  selectedMedicine,
 }: {
   pharmacy: RawPharmacy;
   index: number;
   selected: boolean;
   onSelect: () => void;
   userLocation?: { latitude: number; longitude: number } | null;
+  selectedMedicine?: SelectedMedicineInfo | null;
 }) {
   const { t } = useLanguage();
   const isAddressRejected =
@@ -414,6 +420,16 @@ function PharmacyCard({
 
       {/* Mobil Ergonomik Aksiyon Butonları (Doğrulanmış Telefon + Tek Tık Aksiyonlar) */}
       <div className="mt-auto pt-2 space-y-2">
+        {selectedMedicine && normPhone.isValid && (
+          <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 flex items-center justify-between gap-2">
+            <span className="truncate">
+              {selectedMedicine.name.split(" (")[0]} için stok sor
+            </span>
+            <span className="shrink-0 text-[10px] font-black text-emerald-700">
+              {selectedMedicine.isOtc ? "Reçetesiz" : "Reçeteli"}
+            </span>
+          </div>
+        )}
         {normPhone.isValid ? (
           <a
             className="w-full min-h-11 rounded-xl border border-red-200 bg-red-50/90 hover:bg-red-100 text-red-800 flex items-center justify-center gap-2 font-black text-sm sm:text-[15px] py-2.5 px-3 transition-colors tabular-nums text-center"
@@ -536,6 +552,9 @@ export default function Home() {
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [listSearchQuery, setListSearchQuery] = useState("");
+  const [pharmacyQuickFilter, setPharmacyQuickFilter] = useState<PharmacyQuickFilter>("all");
+  const [selectedMedicine, setSelectedMedicine] = useState<SelectedMedicineInfo | null>(null);
   const [expandedGuideId, setExpandedGuideId] = useState<string | null>(
     HEALTH_EDITORIAL_GUIDES[0]?.id || null
   );
@@ -832,6 +851,38 @@ export default function Home() {
 
   const activeDayGroup = daysData[selectedDayIndex] || daysData[0];
   const activePharmacies = activeDayGroup?.pharmacies || [];
+
+  const displayedPharmacies = useMemo(() => {
+    let base = activePharmacies;
+    if (pharmacyQuickFilter === "with_phone") {
+      base = base.filter((p) => normalizeTurkishPhone(p.phone).isValid);
+    } else if (pharmacyQuickFilter === "with_coords") {
+      base = base.filter((p) => Boolean(p.hasExactLocation && p.location?.latitude && p.location?.longitude));
+    }
+
+    const q = listSearchQuery.trim().toLocaleLowerCase("tr-TR");
+    if (!q || selectedMedicine) {
+      return base;
+    }
+
+    const pharmacyMatches = base.filter((p) => {
+      const hay = [
+        p.name,
+        p.address,
+        p.landmark,
+        p.addressDescription,
+        p.district?.name,
+        p.city?.name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase("tr-TR");
+      return hay.includes(q);
+    });
+
+    // If query is a medicine name (0 direct pharmacy name/address hits), keep all nearby duty pharmacies visible for stock confirmation
+    return pharmacyMatches.length > 0 ? pharmacyMatches : base;
+  }, [activePharmacies, pharmacyQuickFilter, listSearchQuery, selectedMedicine]);
 
   // Inject live Schema.org Pharmacy ItemList JSON-LD for active pharmacies
   useEffect(() => {
@@ -1224,6 +1275,21 @@ export default function Home() {
             )}
           </div>
 
+          {/* İlaç Adına ve Eczaneye Göre Anlık Arama & Filtreleme Çubuğu */}
+          {!loading && activePharmacies.length > 0 && (
+            <PharmacyMedicineSearchBar
+              query={listSearchQuery}
+              onQueryChange={setListSearchQuery}
+              pharmacyQuickFilter={pharmacyQuickFilter}
+              onPharmacyQuickFilterChange={setPharmacyQuickFilter}
+              selectedMedicine={selectedMedicine}
+              onSelectMedicine={setSelectedMedicine}
+              totalPharmacyCount={activePharmacies.length}
+              matchedPharmacyCount={displayedPharmacies.length}
+              lang={lang}
+            />
+          )}
+
           {/* Results layout */}
           {loading ? (
             <div className="py-24 text-center space-y-4">
@@ -1251,9 +1317,27 @@ export default function Home() {
                 <Layers size={14} /> Tüm {city} İlçelerini Göster
               </button>
             </div>
+          ) : displayedPharmacies.length === 0 ? (
+            <div className="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 p-6 space-y-3 mt-4">
+              <Cross size={32} className="text-slate-400 mx-auto" />
+              <h3 className="text-base font-extrabold text-slate-800">
+                Seçili filtreyle eşleşen nöbetçi eczane bulunamadı
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setListSearchQuery("");
+                  setSelectedMedicine(null);
+                  setPharmacyQuickFilter("all");
+                }}
+                className="button button-secondary text-xs inline-flex items-center gap-2"
+              >
+                Filtreleri Temizle ({activePharmacies.length} Eczaneyi Göster)
+              </button>
+            </div>
           ) : (
             <div className="pharmacy-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch mt-4">
-              {activePharmacies.map((pharmacy, index) => (
+              {displayedPharmacies.map((pharmacy, index) => (
                 <div key={pharmacy.id || pharmacy.name + index} className="contents">
                   <div id={`pharmacy-card-${index}`} className="h-full">
                     <PharmacyCard
@@ -1262,6 +1346,7 @@ export default function Home() {
                       selected={index === selectedPharmacy}
                       onSelect={() => setSelectedPharmacy(index)}
                       userLocation={userLocation}
+                      selectedMedicine={selectedMedicine}
                     />
                   </div>
                   {index === 2 && (
@@ -1281,7 +1366,7 @@ export default function Home() {
                   )}
                 </div>
               ))}
-              {activePharmacies.length <= 5 && (
+              {displayedPharmacies.length <= 5 && (
                 <div className="col-span-full">
                   <MobileAd />
                 </div>

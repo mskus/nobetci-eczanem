@@ -59,7 +59,9 @@ import {
   resolveMobileUploadPath,
   recordSessionEvent,
   getAnalyticsReport,
+  getAnalyticsSessions,
   clearAnalyticsStore,
+  deleteAnalyticsSessions,
   hydrateRuntimeConfigsFromFirestoreRest,
   ensureFirestoreHydrated,
   verifyFirebaseGoogleIdToken,
@@ -1795,23 +1797,40 @@ async function startServer() {
     });
   });
 
-  // 15. Analytics: Track Visitor Session & Duration (public write)
+  // 15. Analytics: Track Visitor Session & Duration (public write — KVKK-compliant: NO IP stored)
   app.post("/api/analytics/track", (req, res) => {
     try {
-      const ip = (req.headers["x-forwarded-for"] as string) || req.socket.remoteAddress || "";
-      const { sessionId, page, city, district, deviceType, browser, os, durationSeconds } = req.body || {};
-      if (sessionId) {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim().slice(0, 80) : "";
+      if (sessionId && /^[a-zA-Z0-9_-]{4,80}$/.test(sessionId)) {
         recordSessionEvent({
-          sessionId: String(sessionId).slice(0, 80),
-          page: String(page || "/").slice(0, 200),
-          city: city ? String(city).slice(0, 60) : undefined,
-          district: district ? String(district).slice(0, 60) : undefined,
-          deviceType: deviceType === "desktop" || deviceType === "tablet" ? deviceType : "mobile",
-          browser: browser ? String(browser).slice(0, 40) : undefined,
-          os: os ? String(os).slice(0, 40) : undefined,
-          durationSeconds: Math.min(86400, Math.max(0, Number(durationSeconds) || 0)),
+          sessionId,
+          page: String(body.page || "/").slice(0, 200),
+          landingPage: body.landingPage ? String(body.landingPage).slice(0, 200) : undefined,
+          city: body.city ? String(body.city).slice(0, 60) : undefined,
+          district: body.district ? String(body.district).slice(0, 60) : undefined,
+          lang: body.lang ? String(body.lang).slice(0, 16) : undefined,
+          browserLang: body.browserLang ? String(body.browserLang).slice(0, 20) : undefined,
+          deviceType:
+            body.deviceType === "desktop" || body.deviceType === "tablet"
+              ? body.deviceType
+              : "mobile",
+          browser: body.browser ? String(body.browser).slice(0, 40) : undefined,
+          os: body.os ? String(body.os).slice(0, 40) : undefined,
+          platform: body.platform as any,
+          screenBucket: body.screenBucket as any,
+          trafficSource: body.trafficSource as any,
+          referrerDomain: body.referrerDomain ? String(body.referrerDomain).slice(0, 80) : undefined,
+          utmSource: body.utmSource ? String(body.utmSource).slice(0, 40) : undefined,
+          utmMedium: body.utmMedium ? String(body.utmMedium).slice(0, 40) : undefined,
+          utmCampaign: body.utmCampaign ? String(body.utmCampaign).slice(0, 60) : undefined,
+          entrySearchTerm: body.entrySearchTerm ? String(body.entrySearchTerm).slice(0, 80) : undefined,
+          entrySearchOrigin: body.entrySearchOrigin as any,
+          siteSearchTerm: body.siteSearchTerm ? String(body.siteSearchTerm).slice(0, 80) : undefined,
+          pageCount: Math.min(500, Math.max(1, Math.round(Number(body.pageCount) || 1))),
+          durationSeconds: Math.min(86400, Math.max(0, Math.round(Number(body.durationSeconds) || 0))),
           timestamp: new Date().toISOString(),
-          ip: ip.split(",")[0].trim(),
+          createdAt: typeof body.createdAt === "string" ? body.createdAt : undefined,
         });
       }
       res.json({ success: true });
@@ -1822,24 +1841,60 @@ async function startServer() {
   });
 
   // 16. Analytics: Get Admin Report (protected)
-  app.get("/api/admin/analytics", requireAdminAuth, (_req, res) => {
+  app.get("/api/admin/analytics", requireAdminAuth, (req, res) => {
     try {
-      const report = getAnalyticsReport();
-      res.json({ success: true, data: report });
+      const rawPeriod = String(req.query.period || "all");
+      const period =
+        rawPeriod === "today" || rawPeriod === "7d" || rawPeriod === "30d" ? rawPeriod : "all";
+      const report = getAnalyticsReport(period);
+      const sessions = getAnalyticsSessions(500);
+      res.json({ success: true, data: report, sessions });
     } catch (err: any) {
       console.error("Admin analytics error:", err?.message || err);
       res.status(500).json({ success: false, error: "Analitik veriler okunamadı." });
     }
   });
 
-  // 16b. Analytics: Reset stored sessions (protected)
-  app.delete("/api/admin/analytics", requireAdminAuth, (_req, res) => {
+  // 16b. Analytics: Reset all stored sessions or delete selected sessionIds (protected)
+  app.delete("/api/admin/analytics", requireAdminAuth, (req, res) => {
     try {
+      const ids = Array.isArray(req.body?.sessionIds)
+        ? (req.body.sessionIds as unknown[]).map((v) => String(v || "").trim()).filter(Boolean)
+        : [];
+      if (ids.length > 0) {
+        const deletedCount = deleteAnalyticsSessions(ids);
+        return res.json({
+          success: true,
+          deletedCount,
+          data: getAnalyticsReport("all"),
+          sessions: getAnalyticsSessions(500),
+        });
+      }
       clearAnalyticsStore();
-      res.json({ success: true, data: getAnalyticsReport() });
+      res.json({ success: true, data: getAnalyticsReport("all"), sessions: [] });
     } catch (err: any) {
       console.error("Clear analytics error:", err?.message || err);
       res.status(500).json({ success: false, error: "Analitik veriler sıfırlanamadı." });
+    }
+  });
+
+  // 16c. Analytics: Delete a single session by ID (protected)
+  app.delete("/api/admin/analytics/:sessionId", requireAdminAuth, (req, res) => {
+    try {
+      const sessionId = String(req.params.sessionId || "").trim();
+      if (!sessionId || !/^[a-zA-Z0-9_-]{4,128}$/.test(sessionId)) {
+        return res.status(400).json({ success: false, error: "Geçersiz oturum kimliği." });
+      }
+      const deletedCount = deleteAnalyticsSessions([sessionId]);
+      res.json({
+        success: true,
+        deletedCount,
+        data: getAnalyticsReport("all"),
+        sessions: getAnalyticsSessions(500),
+      });
+    } catch (err: any) {
+      console.error("Delete single analytics session error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Oturum kaydı silinemedi." });
     }
   });
 
