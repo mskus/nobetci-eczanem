@@ -167,14 +167,14 @@ function InlineListAd({ index }: { index: number }) {
   if (isInlineAdSenseActive) {
     return (
       <div
-        className="h-full flex flex-col justify-center items-center p-3 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+        className="h-full flex flex-col justify-center items-center p-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 shadow-xs overflow-hidden"
         aria-label="Liste içi reklam alanı"
       >
         <AdSenseUnit
           publisherId={adConfig.publisherId}
           slotId={adConfig.slots.inlineList.slotId}
           format="rectangle"
-          minHeight={240}
+          minHeight={220}
         />
       </div>
     );
@@ -1264,14 +1264,19 @@ export default function Home() {
                       userLocation={userLocation}
                     />
                   </div>
+                  {index === 2 && (
+                    <div className="h-full">
+                      <InlineListAd index={1} />
+                    </div>
+                  )}
                   {index === 5 && (
                     <div className="col-span-full">
                       <MobileAd />
                     </div>
                   )}
-                  {(index + 1) % 6 === 0 && index < 18 && (
+                  {index === 11 && (
                     <div className="h-full">
-                      <InlineListAd index={Math.floor((index + 1) / 6)} />
+                      <InlineListAd index={2} />
                     </div>
                   )}
                 </div>
@@ -1279,11 +1284,6 @@ export default function Home() {
               {activePharmacies.length <= 5 && (
                 <div className="col-span-full">
                   <MobileAd />
-                </div>
-              )}
-              {activePharmacies.length > 0 && activePharmacies.length < 6 && (
-                <div className="h-full">
-                  <InlineListAd index={1} />
                 </div>
               )}
             </div>

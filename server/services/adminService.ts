@@ -395,8 +395,57 @@ export function normalizeAdSensePublisherId(raw?: string): string {
 }
 
 export function normalizeAdSlotId(raw?: string): string {
-  const digits = String(raw || "").replace(/\D/g, "");
+  const str = String(raw || "").trim();
+  if (!str) return "";
+  // Support pasting full Google AdSense <ins ... data-ad-slot="1234567890"> snippets
+  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{6,20})["']?/i);
+  if (attrMatch) return attrMatch[1].slice(0, 20);
+  // Strip any ca-pub-XXXX fragment before extracting pure slot digits
+  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "");
+  const digits = withoutPub.replace(/\D/g, "");
   return digits.slice(0, 20);
+}
+
+function getEnvAdSenseDefaults(): AdSenseConfig {
+  const envHeader = String(process.env.ADSENSE_HEADER_SCRIPTS || "").slice(0, 4000);
+  const envPub =
+    normalizeAdSensePublisherId(process.env.ADSENSE_PUBLISHER_ID) ||
+    normalizeAdSensePublisherId(envHeader);
+  const envEnabledRaw = process.env.ADSENSE_ENABLED?.trim().toLowerCase();
+  const envAutoRaw = process.env.ADSENSE_AUTO_ADS?.trim().toLowerCase();
+
+  return {
+    adsenseEnabled:
+      envEnabledRaw !== undefined && envEnabledRaw !== ""
+        ? envEnabledRaw !== "false" && envEnabledRaw !== "0"
+        : Boolean(envPub),
+    publisherId: envPub,
+    autoAdsEnabled:
+      envAutoRaw !== undefined && envAutoRaw !== ""
+        ? envAutoRaw !== "false" && envAutoRaw !== "0"
+        : true,
+    adsTxtCustom: String(process.env.ADSENSE_ADS_TXT_CUSTOM || "").slice(0, 4000),
+    headerScripts: envHeader,
+    bodyScripts: "",
+    slots: {
+      topBanner: {
+        enabled: true,
+        slotId: normalizeAdSlotId(process.env.ADSENSE_SLOT_TOP_BANNER),
+      },
+      inlineList: {
+        enabled: true,
+        slotId: normalizeAdSlotId(process.env.ADSENSE_SLOT_INLINE_LIST),
+      },
+      mobileSticky: {
+        enabled: true,
+        slotId: normalizeAdSlotId(process.env.ADSENSE_SLOT_MOBILE_STICKY),
+      },
+      sidebarRail: {
+        enabled: true,
+        slotId: normalizeAdSlotId(process.env.ADSENSE_SLOT_SIDEBAR_RAIL),
+      },
+    },
+  };
 }
 
 const ALLOWED_META_VERIFICATION_NAMES = new Set([
@@ -456,6 +505,8 @@ export function buildAdSenseSsrHeadMarkup(cfg?: AdSenseConfig): string {
   const lines: string[] = [];
   if (pubId) {
     lines.push(`<meta name="google-adsense-account" content="${escapeAttrValue(pubId)}" />`);
+    lines.push(`<link rel="preconnect" href="https://pagead2.googlesyndication.com" crossorigin />`);
+    lines.push(`<link rel="dns-prefetch" href="https://googleads.g.doubleclick.net" />`);
     lines.push(
       `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(
         pubId
@@ -472,6 +523,16 @@ export function buildAdSenseSsrHeadMarkup(cfg?: AdSenseConfig): string {
   }
 
   return lines.join("\n    ");
+}
+
+export function getPublicAdSenseSsrPayload(cfg?: AdSenseConfig) {
+  const config = cfg || getAdSenseConfig();
+  return {
+    adsenseEnabled: config.adsenseEnabled,
+    publisherId: config.publisherId,
+    autoAdsEnabled: config.autoAdsEnabled,
+    slots: config.slots,
+  };
 }
 
 /**
@@ -504,33 +565,60 @@ export function buildAdsTxtContent(cfg?: AdSenseConfig): string {
 }
 
 export function getAdSenseConfig(): AdSenseConfig {
-  const raw = ensureFile("adsense_config.json", DEFAULT_ADSENSE);
+  const envDefaults = getEnvAdSenseDefaults();
+  const raw = ensureFile<Partial<AdSenseConfig> | null>("adsense_config.json", null);
+  const hasDiskConfig = raw !== null && typeof raw === "object";
+  const mergedHeader =
+    hasDiskConfig && typeof raw.headerScripts === "string" && raw.headerScripts.trim()
+      ? raw.headerScripts
+      : envDefaults.headerScripts;
+  const mergedPub =
+    (hasDiskConfig
+      ? normalizeAdSensePublisherId(raw.publisherId) || normalizeAdSensePublisherId(raw.headerScripts)
+      : "") || envDefaults.publisherId;
+
   return {
-    ...DEFAULT_ADSENSE,
-    ...raw,
-    publisherId:
-      normalizeAdSensePublisherId(raw.publisherId) ||
-      normalizeAdSensePublisherId(raw.headerScripts),
-    adsTxtCustom: typeof raw.adsTxtCustom === "string" ? raw.adsTxtCustom : "",
+    adsenseEnabled: hasDiskConfig
+      ? Boolean(raw.adsenseEnabled) || (!hasAdSenseConfiguredFields(raw) && envDefaults.adsenseEnabled)
+      : envDefaults.adsenseEnabled,
+    publisherId: mergedPub,
+    autoAdsEnabled:
+      hasDiskConfig && raw.autoAdsEnabled !== undefined
+        ? Boolean(raw.autoAdsEnabled)
+        : envDefaults.autoAdsEnabled,
+    adsTxtCustom:
+      hasDiskConfig && typeof raw.adsTxtCustom === "string" && raw.adsTxtCustom.trim()
+        ? raw.adsTxtCustom
+        : envDefaults.adsTxtCustom || "",
+    headerScripts: mergedHeader,
+    bodyScripts: hasDiskConfig && typeof raw.bodyScripts === "string" ? raw.bodyScripts : "",
     slots: {
       topBanner: {
-        enabled: raw.slots?.topBanner?.enabled ?? true,
-        slotId: normalizeAdSlotId(raw.slots?.topBanner?.slotId),
+        enabled: raw?.slots?.topBanner?.enabled ?? envDefaults.slots.topBanner.enabled,
+        slotId: normalizeAdSlotId(raw?.slots?.topBanner?.slotId) || envDefaults.slots.topBanner.slotId,
       },
       inlineList: {
-        enabled: raw.slots?.inlineList?.enabled ?? true,
-        slotId: normalizeAdSlotId(raw.slots?.inlineList?.slotId),
+        enabled: raw?.slots?.inlineList?.enabled ?? envDefaults.slots.inlineList.enabled,
+        slotId: normalizeAdSlotId(raw?.slots?.inlineList?.slotId) || envDefaults.slots.inlineList.slotId,
       },
       mobileSticky: {
-        enabled: raw.slots?.mobileSticky?.enabled ?? true,
-        slotId: normalizeAdSlotId(raw.slots?.mobileSticky?.slotId),
+        enabled: raw?.slots?.mobileSticky?.enabled ?? envDefaults.slots.mobileSticky.enabled,
+        slotId: normalizeAdSlotId(raw?.slots?.mobileSticky?.slotId) || envDefaults.slots.mobileSticky.slotId,
       },
       sidebarRail: {
-        enabled: raw.slots?.sidebarRail?.enabled ?? true,
-        slotId: normalizeAdSlotId(raw.slots?.sidebarRail?.slotId),
+        enabled: raw?.slots?.sidebarRail?.enabled ?? envDefaults.slots.sidebarRail.enabled,
+        slotId: normalizeAdSlotId(raw?.slots?.sidebarRail?.slotId) || envDefaults.slots.sidebarRail.slotId,
       },
     },
   };
+}
+
+export function getAdSensePersistenceSource(): "env" | "firestore_or_runtime" | "unconfigured" {
+  const envDefaults = getEnvAdSenseDefaults();
+  const raw = ensureFile<Partial<AdSenseConfig> | null>("adsense_config.json", null);
+  if (raw && hasAdSenseConfiguredFields(raw)) return "firestore_or_runtime";
+  if (hasAdSenseConfiguredFields(envDefaults)) return "env";
+  return "unconfigured";
 }
 
 export function saveAdSenseConfig(config: Partial<AdSenseConfig>): AdSenseConfig {
@@ -542,9 +630,16 @@ export function saveAdSenseConfig(config: Partial<AdSenseConfig>): AdSenseConfig
     normalizeAdSensePublisherId(rawPub) ||
     normalizeAdSensePublisherId(nextHeaderScripts);
 
+  const shouldAutoEnable =
+    config.adsenseEnabled === undefined && !current.publisherId && Boolean(cleanPubId);
+
   const updated: AdSenseConfig = {
     adsenseEnabled:
-      config.adsenseEnabled !== undefined ? Boolean(config.adsenseEnabled) : current.adsenseEnabled,
+      config.adsenseEnabled !== undefined
+        ? Boolean(config.adsenseEnabled)
+        : shouldAutoEnable
+        ? true
+        : current.adsenseEnabled,
     publisherId: cleanPubId,
     autoAdsEnabled:
       config.autoAdsEnabled !== undefined ? Boolean(config.autoAdsEnabled) : current.autoAdsEnabled,
@@ -1206,8 +1301,11 @@ function decodeFirestoreFields(fields: Record<string, any> | undefined): Record<
   return out;
 }
 
-let firestoreHydratedOnce = false;
+let lastFirestoreHydrateAt = 0;
+let firestoreHasStoredAds = false;
 let firestoreHydrateInFlight: Promise<void> | null = null;
+const FIRESTORE_HYDRATE_TTL_CONFIGURED_MS = 10 * 60 * 1000;
+const FIRESTORE_HYDRATE_TTL_EMPTY_MS = 60 * 1000;
 
 function hasAdSenseConfiguredFields(cfg?: Partial<AdSenseConfig> | null): boolean {
   if (!cfg) return false;
@@ -1217,8 +1315,13 @@ function hasAdSenseConfiguredFields(cfg?: Partial<AdSenseConfig> | null): boolea
   );
 }
 
-export async function ensureFirestoreHydrated(): Promise<void> {
-  if (firestoreHydratedOnce) return;
+export async function ensureFirestoreHydrated(force = false): Promise<void> {
+  const ttl = firestoreHasStoredAds
+    ? FIRESTORE_HYDRATE_TTL_CONFIGURED_MS
+    : FIRESTORE_HYDRATE_TTL_EMPTY_MS;
+  if (!force && lastFirestoreHydrateAt > 0 && Date.now() - lastFirestoreHydrateAt < ttl) {
+    return;
+  }
   if (!firestoreHydrateInFlight) {
     firestoreHydrateInFlight = hydrateRuntimeConfigsFromFirestoreRest().finally(() => {
       firestoreHydrateInFlight = null;
@@ -1259,14 +1362,17 @@ export async function hydrateRuntimeConfigsFromFirestoreRest(): Promise<void> {
     ]);
 
     if (adsResult.ok && mobileResult.ok) {
-      firestoreHydratedOnce = true;
+      lastFirestoreHydrateAt = Date.now();
     }
 
     const adsData = adsResult.data;
     if (adsData && adsData.settingType === "adsense") {
-      const currentAds = getAdSenseConfig();
-      if (!hasAdSenseConfiguredFields(currentAds) && hasAdSenseConfiguredFields(adsData as Partial<AdSenseConfig>)) {
-        saveAdSenseConfig(adsData as Partial<AdSenseConfig>);
+      if (hasAdSenseConfiguredFields(adsData as Partial<AdSenseConfig>)) {
+        firestoreHasStoredAds = true;
+        const diskAds = ensureFile<Partial<AdSenseConfig> | null>("adsense_config.json", null);
+        if (!diskAds || !hasAdSenseConfiguredFields(diskAds)) {
+          saveAdSenseConfig(adsData as Partial<AdSenseConfig>);
+        }
       }
     }
 

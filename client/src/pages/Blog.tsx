@@ -17,6 +17,7 @@ import {
 import { MEDICINES_DATABASE, type MedicineItem } from "@/lib/medicineData";
 import { PAINKILLER_GUIDE } from "@/lib/painkillerData";
 import { HEALTH_EDITORIAL_GUIDES } from "@shared/editorialGuides";
+import { InContentAd } from "@/components/SiteLayout";
 
 interface PortalMedicineItem {
   id: string;
@@ -795,6 +796,8 @@ export default function Blog() {
             )}
           </section>
         )}
+
+        <InContentAd />
 
         {/* Açılır-Kapanır Ağrı Kesiciler Hızlı Karşılaştırma */}
         <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">

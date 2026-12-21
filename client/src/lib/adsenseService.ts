@@ -5,6 +5,12 @@ import { db, handleFirestoreError, OperationType } from "./firebase";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LOCAL_ADSENSE_KEY = "nobetci_adsense_settings_v2";
 
+declare global {
+  interface Window {
+    __SSR_ADSENSE_CONFIG__?: Partial<AdSenseConfigClient>;
+  }
+}
+
 export interface AdSenseConfigClient {
   adsenseEnabled: boolean;
   publisherId: string;
@@ -44,6 +50,39 @@ const ALLOWED_META_NAMES = new Set([
   "facebook-domain-verification",
 ]);
 
+/**
+ * Routes where AdSense display units MUST NOT be rendered (Google AdSense Program Policies:
+ * no ads on admin/auth screens, 404/error screens, or thin legal/contact utility pages).
+ */
+const AD_EXCLUDED_EXACT_PATHS = new Set([
+  "/admin",
+  "/yonetim-kapisi-2026",
+  "/404",
+  "/gizlilik-politikasi",
+  "/cerez-politikasi",
+  "/kullanim-kosullari",
+  "/iletisim",
+  "/reklam-ver",
+]);
+
+export function isAdExcludedPath(pathname: string): boolean {
+  const clean = (pathname || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  if (AD_EXCLUDED_EXACT_PATHS.has(clean)) return true;
+  if (clean.startsWith("/admin/") || clean.startsWith("/yonetim-kapisi-2026/")) return true;
+  return false;
+}
+
+export function isScriptExcludedPath(pathname: string): boolean {
+  const clean = (pathname || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  return (
+    clean === "/admin" ||
+    clean.startsWith("/admin/") ||
+    clean === "/yonetim-kapisi-2026" ||
+    clean.startsWith("/yonetim-kapisi-2026/") ||
+    clean === "/404"
+  );
+}
+
 export function normalizeClientPublisherId(raw?: string): string {
   const str = String(raw || "").trim();
   if (!str) return "";
@@ -54,10 +93,19 @@ export function normalizeClientPublisherId(raw?: string): string {
   return "";
 }
 
+export function extractAdSlotId(raw?: string): string {
+  const str = String(raw || "").trim();
+  if (!str) return "";
+  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{6,20})["']?/i);
+  if (attrMatch) return attrMatch[1].slice(0, 20);
+  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "");
+  return withoutPub.replace(/\D/g, "").slice(0, 20);
+}
+
 function sanitizeSlot(slot?: { enabled?: boolean; slotId?: string }): { enabled: boolean; slotId: string } {
   return {
     enabled: slot?.enabled ?? true,
-    slotId: String(slot?.slotId || "").replace(/\D/g, "").slice(0, 20),
+    slotId: extractAdSlotId(slot?.slotId),
   };
 }
 
@@ -83,9 +131,28 @@ export function normalizeAdSenseClientPayload(raw: Partial<AdSenseConfigClient>)
   };
 }
 
+export function hasConfiguredAdSense(cfg?: Partial<AdSenseConfigClient> | null): boolean {
+  if (!cfg) return false;
+  const hasSlot = Object.values(cfg.slots || {}).some((s) => Boolean(s?.slotId));
+  return Boolean(
+    cfg.publisherId || cfg.headerScripts || cfg.adsTxtCustom || cfg.adsenseEnabled || hasSlot
+  );
+}
+
 let cachedConfig: AdSenseConfigClient = (() => {
   try {
     if (typeof window !== "undefined") {
+      // 1. Prioritize instant SSR-injected payload (zero CLS & always matches server/Firestore)
+      if (window.__SSR_ADSENSE_CONFIG__ && hasConfiguredAdSense(window.__SSR_ADSENSE_CONFIG__)) {
+        const ssrNorm = normalizeAdSenseClientPayload(window.__SSR_ADSENSE_CONFIG__);
+        try {
+          localStorage.setItem(LOCAL_ADSENSE_KEY, JSON.stringify(ssrNorm));
+        } catch {
+          // ignore
+        }
+        return ssrNorm;
+      }
+      // 2. Fallback to locally cached config until network hydration completes
       const raw = localStorage.getItem(LOCAL_ADSENSE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -98,14 +165,12 @@ let cachedConfig: AdSenseConfigClient = (() => {
   return DEFAULT_CONFIG;
 })();
 
-const listeners: Array<(cfg: AdSenseConfigClient) => void> = [];
+const listeners = new Set<(cfg: AdSenseConfigClient) => void>();
+let sharedHydrationPromise: Promise<void> | null = null;
+let lastHydratedAt = 0;
+const HYDRATE_COOLDOWN_MS = 60_000;
 
-export function getAdSenseConfigClient(): AdSenseConfigClient {
-  return cachedConfig;
-}
-
-export function saveAdSenseConfigClient(newCfg: AdSenseConfigClient) {
-  const normalized = normalizeAdSenseClientPayload(newCfg);
+function broadcastConfig(normalized: AdSenseConfigClient) {
   cachedConfig = normalized;
   try {
     if (typeof window !== "undefined") {
@@ -116,6 +181,16 @@ export function saveAdSenseConfigClient(newCfg: AdSenseConfigClient) {
   }
   applyAdSenseScripts(normalized);
   listeners.forEach((l) => l(normalized));
+}
+
+export function getAdSenseConfigClient(): AdSenseConfigClient {
+  return cachedConfig;
+}
+
+export function saveAdSenseConfigClient(newCfg: AdSenseConfigClient) {
+  const normalized = normalizeAdSenseClientPayload(newCfg);
+  lastHydratedAt = Date.now();
+  broadcastConfig(normalized);
 }
 
 export async function saveAdSenseToFirestore(cfg: AdSenseConfigClient): Promise<void> {
@@ -152,6 +227,7 @@ export async function loadAdSenseFromFirestore(): Promise<AdSenseConfigClient | 
 
 export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
   if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (isScriptExcludedPath(window.location.pathname)) return;
 
   const cleanPubId =
     normalizeClientPublisherId(cfg.publisherId) ||
@@ -162,6 +238,7 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
     if (!metaAccount) {
       metaAccount = document.createElement("meta");
       metaAccount.name = "google-adsense-account";
+      metaAccount.dataset.dynamic = "1";
       document.head.appendChild(metaAccount);
     }
     metaAccount.content = cleanPubId;
@@ -217,37 +294,20 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
   }
 }
 
-export function hasConfiguredAdSense(cfg?: Partial<AdSenseConfigClient> | null): boolean {
-  if (!cfg) return false;
-  const hasSlot = Object.values(cfg.slots || {}).some((s) => Boolean(s?.slotId));
-  return Boolean(
-    cfg.publisherId || cfg.headerScripts || cfg.adsTxtCustom || cfg.adsenseEnabled || hasSlot
-  );
-}
+function hydrateAdSenseOnce(): Promise<void> {
+  if (sharedHydrationPromise) return sharedHydrationPromise;
+  if (lastHydratedAt > 0 && Date.now() - lastHydratedAt < HYDRATE_COOLDOWN_MS) {
+    return Promise.resolve();
+  }
 
-export function useAdSense() {
-  const [config, setConfig] = useState<AdSenseConfigClient>(cachedConfig);
-
-  useEffect(() => {
-    listeners.push(setConfig);
-
-    const applyUpdate = (normalized: AdSenseConfigClient) => {
-      cachedConfig = normalized;
-      try {
-        localStorage.setItem(LOCAL_ADSENSE_KEY, JSON.stringify(normalized));
-      } catch {
-        // ignore
-      }
-      setConfig(normalized);
-      applyAdSenseScripts(normalized);
-    };
-
-    // Hydrate from server API and Firestore persistent doc without letting empty defaults overwrite saved data
-    Promise.allSettled([
-      fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null)),
-      loadAdSenseFromFirestore().catch(() => null),
-    ]).then(([apiRes, fsRes]) => {
+  sharedHydrationPromise = Promise.allSettled([
+    fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" }).then((res) =>
+      res.ok ? res.json() : null
+    ),
+    loadAdSenseFromFirestore().catch(() => null),
+  ])
+    .then(([apiRes, fsRes]) => {
+      lastHydratedAt = Date.now();
       const apiData =
         apiRes.status === "fulfilled" && apiRes.value?.success && apiRes.value?.data
           ? normalizeAdSenseClientPayload(apiRes.value.data)
@@ -257,22 +317,31 @@ export function useAdSense() {
       const fsConfigured = hasConfiguredAdSense(fsData);
       const apiConfigured = hasConfiguredAdSense(apiData);
 
-      if (fsData && fsConfigured && (!apiData || !apiConfigured)) {
-        applyUpdate(fsData);
+      if (fsData && fsConfigured) {
+        broadcastConfig(fsData);
       } else if (apiData && apiConfigured) {
-        applyUpdate(apiData);
-      } else if (fsData && fsConfigured) {
-        applyUpdate(fsData);
+        broadcastConfig(apiData);
       } else if (!hasConfiguredAdSense(cachedConfig) && (apiData || fsData)) {
-        applyUpdate(apiData || fsData!);
+        broadcastConfig(apiData || fsData!);
       }
+    })
+    .finally(() => {
+      sharedHydrationPromise = null;
     });
 
+  return sharedHydrationPromise;
+}
+
+export function useAdSense() {
+  const [config, setConfig] = useState<AdSenseConfigClient>(cachedConfig);
+
+  useEffect(() => {
+    listeners.add(setConfig);
     applyAdSenseScripts(cachedConfig);
+    void hydrateAdSenseOnce();
 
     return () => {
-      const idx = listeners.indexOf(setConfig);
-      if (idx !== -1) listeners.splice(idx, 1);
+      listeners.delete(setConfig);
     };
   }, []);
 

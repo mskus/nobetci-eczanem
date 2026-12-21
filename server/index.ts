@@ -42,6 +42,7 @@ import {
   recordLoginFailure,
   clearLoginFailures,
   getAdSenseConfig,
+  getAdSensePersistenceSource,
   saveAdSenseConfig,
   buildAdsTxtContent,
   extractSafeVerificationMetaTags,
@@ -1933,7 +1934,7 @@ async function startServer() {
   // 22b. AdSense: Live verification readiness diagnostic (protected)
   app.get("/api/admin/adsense/verify", requireAdminAuth, async (_req, res) => {
     try {
-      await ensureFirestoreHydrated();
+      await ensureFirestoreHydrated(true);
       const cfg = getAdSenseConfig();
       const validPublisherId = /^ca-pub-\d{10,20}$/.test(cfg.publisherId);
       const adsTxt = buildAdsTxtContent(cfg);
@@ -1955,6 +1956,7 @@ async function startServer() {
           adsTxtPreview: adsTxt,
           extraVerificationMetas: extraMetas,
           activeSlots,
+          persistenceSource: getAdSensePersistenceSource(),
         },
       });
     } catch (err: any) {

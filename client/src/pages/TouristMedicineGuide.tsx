@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
+import { InContentAd } from "@/components/SiteLayout";
 import {
   LANG_HOME_PATHS,
   TOURIST_CITY_NAMES,
@@ -901,7 +902,9 @@ export default function TouristMedicineGuide() {
           ))}
         </div>
 
-        <section className="mt-10 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
+        <InContentAd className="mt-8" />
+
+        <section className="mt-8 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
           <h2 className="text-lg sm:text-xl font-black text-slate-900 mb-5 flex items-center gap-2">
             <ShieldCheck size={22} className="text-red-600" />
             <span>{copy.tipsTitle}</span>

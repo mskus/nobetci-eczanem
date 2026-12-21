@@ -208,6 +208,16 @@ select { appearance: none; min-height: 42px; width: 100%; border: 1px solid #cfc
 
 @layer base { * { border-color: var(--border); } }
 
+/* AdSense: Auto-collapse unfilled units cleanly (zero dead boxes) and hide in print */
+ins.adsbygoogle[data-ad-status="unfilled"] {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+}
+.ad-slot-shell:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none !important;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -218,6 +228,7 @@ select { appearance: none; min-height: 42px; width: 100%; border: 1px solid #cfc
   }
   .site-header,
   .site-footer,
+  .ad-slot-shell,
   .no-print,
   main > section,
   .fixed.bottom-4 {
@@ -261,6 +272,7 @@ select { appearance: none; min-height: 42px; width: 100%; border: 1px solid #cfc
 .native-android-app .site-footer {
   padding-bottom: calc(5.5rem + var(--native-ad-banner-height, 0px) + env(safe-area-inset-bottom, 0px));
 }
+
 
 
 

@@ -73,9 +73,11 @@ import {
 } from "@/lib/analyticsTracker";
 import {
   AdSenseConfigClient,
+  extractAdSlotId,
   getAdSenseConfigClient,
   hasConfiguredAdSense,
   loadAdSenseFromFirestore,
+  normalizeClientPublisherId,
   saveAdSenseConfigClient,
   saveAdSenseToFirestore,
 } from "@/lib/adsenseService";
@@ -257,6 +259,7 @@ export default function AdminPanel() {
     adsTxtPreview: string;
     extraVerificationMetas: Array<{ name: string; content: string }>;
     activeSlots: string[];
+    persistenceSource?: "env" | "firestore_or_runtime" | "unconfigured";
   } | null>(null);
 
   // Mobile App Distribution State
@@ -405,8 +408,11 @@ export default function AdminPanel() {
       }
       firebaseAutoAttemptedUidRef.current = user.uid;
       await exchangeFirebaseTokenForAdminSession(user);
-      toast.success("Kalıcı Google yönetici girişi başarılı!", {
-        description: "Oturumunuz ve tüm AdSense / mobil ayarlarınız bulut veritabanı ile senkronize.",
+      if (hasConfiguredAdSense(adConfig)) {
+        await saveAdSenseToFirestore(adConfig).catch(() => {});
+      }
+      toast.success("Kalıcı Google yönetici oturumu aktif!", {
+        description: "AdSense ve mobil ayarlarınız Firestore bulut veritabanına kalıcı olarak senkronize edildi.",
       });
     } catch (err: any) {
       setLoginError(
@@ -768,15 +774,94 @@ export default function AdminPanel() {
     }
   }, [isAuthenticated, authReady, isFirebaseAdmin, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadMobileConfig]);
 
+  // Smart Publisher ID input: extracts ca-pub-XXXX even from full <script>/<meta> tags & auto-enables ads on first setup
+  const handlePublisherIdChange = (rawVal: string) => {
+    const extracted = normalizeClientPublisherId(rawVal);
+    const shouldAutoEnable = !adConfig.publisherId && Boolean(extracted) && !adConfig.adsenseEnabled;
+    setAdConfig((prev) => ({
+      ...prev,
+      publisherId: extracted || rawVal,
+      adsenseEnabled: shouldAutoEnable ? true : prev.adsenseEnabled,
+    }));
+  };
+
+  // Smart Slot ID input: extracts data-ad-slot digits from pasted <ins> snippets (and Publisher ID if missing)
+  const handleSlotIdChange = (
+    slotKey: keyof AdSenseConfigClient["slots"],
+    rawVal: string
+  ) => {
+    const isHtmlSnippet = rawVal.includes("<") || /data-ad-slot/i.test(rawVal);
+    const extractedSlot = isHtmlSnippet ? extractAdSlotId(rawVal) : rawVal.replace(/\D/g, "").slice(0, 20);
+    const extractedPub = isHtmlSnippet ? normalizeClientPublisherId(rawVal) : "";
+
+    setAdConfig((prev) => ({
+      ...prev,
+      publisherId: prev.publisherId || extractedPub,
+      adsenseEnabled: !prev.publisherId && extractedPub ? true : prev.adsenseEnabled,
+      slots: {
+        ...prev.slots,
+        [slotKey]: {
+          ...prev.slots[slotKey],
+          slotId: extractedSlot,
+        },
+      },
+    }));
+  };
+
+  const buildAdSenseEnvSnippet = () => {
+    const cleanPub = normalizeClientPublisherId(adConfig.publisherId) || "ca-pub-XXXXXXXXXXXXXXXX";
+    const lines = [
+      `ADSENSE_PUBLISHER_ID=${cleanPub}`,
+      `ADSENSE_ENABLED=${adConfig.adsenseEnabled ? "true" : "false"}`,
+      `ADSENSE_AUTO_ADS=${adConfig.autoAdsEnabled ? "true" : "false"}`,
+    ];
+    if (adConfig.slots.topBanner.slotId) {
+      lines.push(`ADSENSE_SLOT_TOP_BANNER=${extractAdSlotId(adConfig.slots.topBanner.slotId)}`);
+    }
+    if (adConfig.slots.inlineList.slotId) {
+      lines.push(`ADSENSE_SLOT_INLINE_LIST=${extractAdSlotId(adConfig.slots.inlineList.slotId)}`);
+    }
+    if (adConfig.slots.mobileSticky.slotId) {
+      lines.push(`ADSENSE_SLOT_MOBILE_STICKY=${extractAdSlotId(adConfig.slots.mobileSticky.slotId)}`);
+    }
+    if (adConfig.slots.sidebarRail.slotId) {
+      lines.push(`ADSENSE_SLOT_SIDEBAR_RAIL=${extractAdSlotId(adConfig.slots.sidebarRail.slotId)}`);
+    }
+    return lines.join("\n");
+  };
+
   // Save AdSense Settings
   const handleSaveAdSense = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingAdConfig(true);
     try {
+      const normalizedPayload: AdSenseConfigClient = {
+        ...adConfig,
+        publisherId: normalizeClientPublisherId(adConfig.publisherId) || adConfig.publisherId.trim(),
+        slots: {
+          topBanner: {
+            enabled: adConfig.slots.topBanner.enabled,
+            slotId: extractAdSlotId(adConfig.slots.topBanner.slotId),
+          },
+          inlineList: {
+            enabled: adConfig.slots.inlineList.enabled,
+            slotId: extractAdSlotId(adConfig.slots.inlineList.slotId),
+          },
+          mobileSticky: {
+            enabled: adConfig.slots.mobileSticky.enabled,
+            slotId: extractAdSlotId(adConfig.slots.mobileSticky.slotId),
+          },
+          sidebarRail: {
+            enabled: adConfig.slots.sidebarRail.enabled,
+            slotId: extractAdSlotId(adConfig.slots.sidebarRail.slotId),
+          },
+        },
+      };
+
       const res = await adminFetch("/api/admin/adsense", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(adConfig),
+        body: JSON.stringify(normalizedPayload),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
@@ -789,20 +874,21 @@ export default function AdminPanel() {
             await saveAdSenseToFirestore(json.data);
             cloudSaved = true;
           } catch {
-            toast.error("Sunucuya yazıldı ancak kalıcı bulut veritabanına (Firestore) kaydedilemedi.");
+            toast.error("Sunucuya yazıldı ancak Firestore bulut veritabanına kaydedilemedi.");
           }
-        } else {
-          toast.warning("Google Bulut DB bağlı değil: Ayarlar yalnızca sunucu belleğine yazıldı.", {
-            description: "Güncellemelerde kaybolmaması için üst menüden 'Bulut DB Bağla' butonunu kullanın.",
-          });
         }
 
         await loadAdSenseVerify();
         if (cloudSaved) {
-          toast.success("AdSense Ayarları Kalıcı Olarak Kaydedildi!", {
+          toast.success("AdSense Ayarları Firestore'a Kalıcı Olarak Kaydedildi!", {
             description: json.data.publisherId
-              ? `${json.data.publisherId} için SSR <head>, /ads.txt ve Firestore güncellendi.`
+              ? `${json.data.publisherId} için SSR <head>, /ads.txt ve tüm site yuvaları güncellendi.`
               : "Ayarlar sunucu ve Firestore veritabanında güncellendi.",
+          });
+        } else {
+          toast.success("AdSense ayarları yayına alındı!", {
+            description:
+              "Güncellemelerde kalıcı olması için tek seferlik Firestore bağlantısını kullanabilir veya .env bloğunu kopyalayabilirsiniz.",
           });
         }
       } else {
@@ -2419,19 +2505,61 @@ export default function AdminPanel() {
         {/* 4. SEKME: GOOGLE ADSENSE VE REKLAM YÖNETİMİ */}
         {activeTab === "adsense" && (
           <form onSubmit={handleSaveAdSense} className="space-y-6">
-            {!isFirebaseAdmin && (
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-amber-950 font-medium">
-                  <strong>Kalıcı Bulut DB Bağlı Değil:</strong> AdSense yayıncı kimliği ve reklam yuvalarının her proje güncellemesinden sonra otomatik yüklenmesi için Google hesabınızı bağlayın.
+            {isFirebaseAdmin ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                <div className="flex items-center gap-2 font-medium">
+                  <Database size={15} className="text-emerald-700 shrink-0" />
+                  <span>
+                    <strong>Firebase Kalıcı Depolama Aktif:</strong> Kaydettiğiniz yayıncı kimliği ve tüm reklam yuvaları Firestore&apos;a yazılır; güncellemelerden sonra otomatik yüklenir.
+                  </span>
                 </div>
                 <button
                   type="button"
-                  onClick={handleGoogleAdminLogin}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                  onClick={() => handleCopyText(buildAdSenseEnvSnippet(), "Kalıcı .env bloğu")}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <Database size={14} />
-                  <span>Kalıcı Kayıt İçin Google DB Bağla</span>
+                  <Copy size={12} />
+                  <span>Yedek .env Kopyala</span>
                 </button>
+              </div>
+            ) : adVerify?.persistenceSource === "env" ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                <div className="flex items-center gap-2 font-medium">
+                  <ShieldCheck size={15} className="text-emerald-700 shrink-0" />
+                  <span>
+                    <strong>Ortam Değişkeni ile Kalıcı Kayıt Aktif:</strong> AdSense kimliğiniz e-posta bağlantısı gerektirmeden her güncellemede otomatik yükleniyor.
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="text-xs text-slate-700 space-y-0.5">
+                  <div className="font-black text-slate-900">
+                    Güncellemelerde Sıfırlanmayan Kalıcı Kayıt (2 Seçenek)
+                  </div>
+                  <p>
+                    Firebase güvenlik kuralları gereği dışarıdan müdahaleyi önlemek için Firestore yazımı yalnızca tek seferlik Google yönetici doğrulamasıyla açılır. E-posta bağlamak istemezseniz tek tıkla <strong>.env / Gizli Anahtar</strong> kodunu kopyalayıp ortam ayarlarına ekleyebilirsiniz.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleGoogleAdminLogin}
+                    disabled={firebaseAuthLoading}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Database size={14} />
+                    <span>1 Kez Firestore&apos;a Bağla</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(buildAdSenseEnvSnippet(), "E-postasız kalıcı .env ayarları")}
+                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy size={14} />
+                    <span>E-postasız .env Kopyala</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2564,23 +2692,28 @@ export default function AdminPanel() {
                 <input
                   type="text"
                   value={adConfig.publisherId}
-                  onChange={(e) => setAdConfig({ ...adConfig, publisherId: e.target.value })}
-                  placeholder="ca-pub-1234567890123456 (veya Google script kodunu yapıştırabilirsiniz)"
+                  onChange={(e) => handlePublisherIdChange(e.target.value)}
+                  placeholder="ca-pub-1234567890123456 (veya tam Google <script> kodunu doğrudan yapıştırın)"
                   className="w-full px-3.5 py-2.5 text-sm font-mono font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-red-600 bg-slate-50 focus:bg-white"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
-                  <code>ca-pub-XXXXXXXXXXXXXXXX</code> veya <code>pub-XXXXXXXXXXXXXXXX</code> girmeniz yeterlidir. Google doğrulama botları hem <code>&lt;head&gt;</code> hem de <code>/ads.txt</code> üzerinden sitenizi anında doğrular.
+                  <code>ca-pub-XXXXXXXXXXXXXXXX</code>, <code>pub-XXXXXXXXXXXXXXXX</code> veya Google&apos;ın verdiği <code>&lt;script&gt;</code> kodunu doğrudan yapıştırabilirsiniz; kimlik otomatik ayıklanır ve reklam gösterimi aktif edilir.
                 </p>
               </div>
 
               <div>
-                <h4 className="text-sm font-black text-slate-900 mb-3">
-                  Manuel Reklam Alanları &amp; Slot ID Yönetimi (4 Canlı Konum)
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h4 className="text-sm font-black text-slate-900">
+                    Tüm Site Reklam Yuvaları &amp; Slot ID Yönetimi (4 Optimize Konum)
+                  </h4>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Tam <code>&lt;ins&gt;</code> kodunu yapıştırırsanız Slot ID otomatik ayıklanır.
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">1. Ana Sayfa Üst Banner</span>
+                      <span className="font-extrabold text-xs text-slate-900">1. Üst Yatay Banner (Tüm İçerik Sayfaları)</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.topBanner.enabled}
@@ -2598,24 +2731,16 @@ export default function AdminPanel() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Slot ID (örn: 9876543210)"
+                      placeholder="Slot ID (örn: 9876543210 veya <ins> kodu)"
                       value={adConfig.slots.topBanner.slotId}
-                      onChange={(e) =>
-                        setAdConfig({
-                          ...adConfig,
-                          slots: {
-                            ...adConfig.slots,
-                            topBanner: { ...adConfig.slots.topBanner, slotId: e.target.value },
-                          },
-                        })
-                      }
+                      onChange={(e) => handleSlotIdChange("topBanner", e.target.value)}
                       className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">2. Eczane Liste İçi Kart Reklamı</span>
+                      <span className="font-extrabold text-xs text-slate-900">2. Liste &amp; Rehber İçi Reklam (Eczaneler + Blog + Turist Rehberi)</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.inlineList.enabled}
@@ -2633,24 +2758,16 @@ export default function AdminPanel() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Slot ID (örn: 8765432109)"
+                      placeholder="Slot ID (örn: 8765432109 veya <ins> kodu)"
                       value={adConfig.slots.inlineList.slotId}
-                      onChange={(e) =>
-                        setAdConfig({
-                          ...adConfig,
-                          slots: {
-                            ...adConfig.slots,
-                            inlineList: { ...adConfig.slots.inlineList, slotId: e.target.value },
-                          },
-                        })
-                      }
+                      onChange={(e) => handleSlotIdChange("inlineList", e.target.value)}
                       className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">3. Harita Altı Yatay Banner</span>
+                      <span className="font-extrabold text-xs text-slate-900">3. Orta / Alt Yatay Mobil &amp; Masaüstü Banner</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.mobileSticky.enabled}
@@ -2668,24 +2785,16 @@ export default function AdminPanel() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Slot ID (örn: 7654321098)"
+                      placeholder="Slot ID (örn: 7654321098 veya <ins> kodu)"
                       value={adConfig.slots.mobileSticky.slotId}
-                      onChange={(e) =>
-                        setAdConfig({
-                          ...adConfig,
-                          slots: {
-                            ...adConfig.slots,
-                            mobileSticky: { ...adConfig.slots.mobileSticky, slotId: e.target.value },
-                          },
-                        })
-                      }
+                      onChange={(e) => handleSlotIdChange("mobileSticky", e.target.value)}
                       className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
 
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-xs text-slate-900">4. Masaüstü Sağ/Sol Yan Ray Reklamı</span>
+                      <span className="font-extrabold text-xs text-slate-900">4. Geniş Masaüstü Sağ/Sol Dikey Ray (160x600 · 2XL+)</span>
                       <input
                         type="checkbox"
                         checked={adConfig.slots.sidebarRail.enabled}
@@ -2703,21 +2812,16 @@ export default function AdminPanel() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Slot ID (örn: 6543210987)"
+                      placeholder="Slot ID (örn: 6543210987 veya <ins> kodu)"
                       value={adConfig.slots.sidebarRail.slotId}
-                      onChange={(e) =>
-                        setAdConfig({
-                          ...adConfig,
-                          slots: {
-                            ...adConfig.slots,
-                            sidebarRail: { ...adConfig.slots.sidebarRail, slotId: e.target.value },
-                          },
-                        })
-                      }
+                      onChange={(e) => handleSlotIdChange("sidebarRail", e.target.value)}
                       className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-500 mt-2.5">
+                  <strong>Kapsam &amp; Politika Koruması:</strong> Reklamlar Ana Sayfa, 81 İl/İlçe, 15 Dilli Turist İlaç Rehberi, İlaç Blogu, En Yakın Hastane, Sağlık Araçları, Deprem ve SSS sayfalarında görünürlük (lazy-load) ve boş yuva gizleme korumasıyla çalışır; yönetim, 404 ve yasal metin sayfalarında otomatik kapatılır.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

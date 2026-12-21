@@ -21,17 +21,63 @@ import {
   ExternalLink,
   FileDown,
 } from "lucide-react";
-import { useAdSense } from "@/lib/adsenseService";
+import { isAdExcludedPath, useAdSense } from "@/lib/adsenseService";
 import { useMobileDownloads, type DownloadActionItem } from "@/lib/mobileDownloadService";
 import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { SUPPORTED_LANGUAGES, useLanguage } from "@/lib/i18n";
 import { OfflineIndicator, PWAInstallButton } from "@/components/PWAInstallControls";
+import { isTouristGuidePath } from "@shared/internationalSeo";
 import {
   isNativeApp,
   openExternalUrl,
   subscribeNativeUpdate,
   type NativeUpdateInfo,
 } from "@/lib/nativeAndroid";
+
+const SUBPAGE_AD_ROUTES = new Set([
+  "/en-yakin-hastane",
+  "/blog",
+  "/ilac-rehberi",
+  "/saglik-araclari",
+  "/sgk-katki-payi-hesaplayici",
+  "/hava-kalitesi-polen",
+  "/titck-ilac-geri-cekme",
+  "/ilac-etkilesim",
+  "/kan-bagisi",
+  "/ilk-yardim",
+  "/deprem",
+  "/deprem-takibi",
+  "/sss",
+  "/veri-kaynaklari",
+  "/hakkimizda",
+  "/en/tylenol-in-turkey",
+]);
+
+function isSubpageContentRoute(pathname: string): boolean {
+  const clean = (pathname || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  if (isAdExcludedPath(clean)) return false;
+  if (SUBPAGE_AD_ROUTES.has(clean)) return true;
+  if (isTouristGuidePath(clean)) return true;
+  return false;
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+    return window.matchMedia(query).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [query]);
+
+  return matches;
+}
 
 type SiteLayoutProps = {
   children: React.ReactNode;
@@ -133,6 +179,7 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
   const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const { t } = useLanguage();
+  const showSubpageAds = !isNativeApp() && isSubpageContentRoute(location);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -400,7 +447,21 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
         </div>
       )}
 
-      <div className="pb-20 lg:pb-0">{children}</div>
+      <div className="pb-20 lg:pb-0">
+        {showSubpageAds && (
+          <>
+            <TopBannerAd />
+            <AdRail side="left" adOnly />
+            <AdRail side="right" adOnly />
+          </>
+        )}
+        {children}
+        {showSubpageAds && (
+          <div className="container max-w-6xl mx-auto px-4 my-6">
+            <InContentAd />
+          </div>
+        )}
+      </div>
 
       {/* Modern Mobil Alt Kayan Navigasyon Barı (İlaç Rehberi Ana Menüde!) */}
       <nav
@@ -584,9 +645,12 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
 }
 
 export function TopBannerAd() {
+  const [location] = useLocation();
   const adConfig = useAdSense();
+  const isDesktop = useMediaQuery("(min-width: 768px)");
   if (isNativeApp()) return null;
   const isAdSenseActive =
+    !isAdExcludedPath(location) &&
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&
     adConfig.slots.topBanner.enabled &&
@@ -595,15 +659,46 @@ export function TopBannerAd() {
   if (!isAdSenseActive) return null;
 
   return (
-    <div className="container max-w-6xl mx-auto px-3 pt-2" aria-label="Üst reklam alanı">
-      <div className="rounded-xl overflow-hidden bg-white/80 border border-slate-200/80 p-1">
+    <div className="container max-w-6xl mx-auto px-3 pt-2 pb-1" aria-label="Üst reklam alanı">
+      <div className="rounded-xl overflow-hidden bg-slate-50/80 border border-slate-200/70 px-2 py-1.5">
         <AdSenseUnit
           publisherId={adConfig.publisherId}
           slotId={adConfig.slots.topBanner.slotId}
           format="horizontal"
-          minHeight={90}
+          minHeight={isDesktop ? 90 : 60}
+          eager
         />
       </div>
+    </div>
+  );
+}
+
+export function InContentAd({ className = "" }: { className?: string }) {
+  const [location] = useLocation();
+  const adConfig = useAdSense();
+  if (isNativeApp() || isAdExcludedPath(location) || !adConfig.adsenseEnabled || !adConfig.publisherId) {
+    return null;
+  }
+
+  const slotId =
+    (adConfig.slots.inlineList.enabled && adConfig.slots.inlineList.slotId) ||
+    (adConfig.slots.mobileSticky.enabled && adConfig.slots.mobileSticky.slotId) ||
+    (adConfig.slots.topBanner.enabled && adConfig.slots.topBanner.slotId) ||
+    "";
+
+  if (!slotId) return null;
+
+  return (
+    <div
+      className={`w-full rounded-2xl overflow-hidden bg-slate-50/70 border border-slate-200/70 px-3 py-2 ${className}`}
+      aria-label="İçerik içi reklam alanı"
+    >
+      <AdSenseUnit
+        publisherId={adConfig.publisherId}
+        slotId={slotId}
+        format="auto"
+        minHeight={120}
+      />
     </div>
   );
 }
@@ -655,22 +750,33 @@ function DownloadActionAnchor({
   );
 }
 
-export function AdRail({ side }: { side: "left" | "right" }) {
+export function AdRail({ side, adOnly = false }: { side: "left" | "right"; adOnly?: boolean }) {
+  const [location] = useLocation();
   const adConfig = useAdSense();
+  const isWideDesktop = useMediaQuery("(min-width: 1536px)");
   const { data: mobileData, items: downloadItems } = useMobileDownloads();
+  if (isNativeApp()) return null;
   const isAdSenseActive =
+    !isAdExcludedPath(location) &&
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&
     adConfig.slots.sidebarRail.enabled &&
     Boolean(adConfig.slots.sidebarRail.slotId);
 
+  if (!isWideDesktop) return null;
+  if (adOnly && !isAdSenseActive) return null;
+
   return (
     <aside
       className={`hidden 2xl:flex flex-col justify-between fixed top-24 ${
         side === "left" ? "left-4" : "right-4"
-      } w-52 bg-gradient-to-b from-gray-900 via-gray-900 to-black text-white p-4 rounded-2xl border border-gray-700 shadow-2xl z-20`}
+      } ${
+        isAdSenseActive
+          ? "w-[184px] bg-white/95 text-slate-800 p-2.5 rounded-2xl border border-slate-200/90 shadow-lg"
+          : "w-52 bg-gradient-to-b from-gray-900 via-gray-900 to-black text-white p-4 rounded-2xl border border-gray-700 shadow-2xl"
+      } z-20`}
       aria-label={`${side === "left" ? "Sol" : "Sağ"} reklam ve mobil uygulama alanı`}
-      style={{ minHeight: "560px" }}
+      style={{ minHeight: isAdSenseActive ? "624px" : "560px" }}
     >
       {isAdSenseActive ? (
         <div className="w-full flex-1 flex flex-col justify-center items-center overflow-hidden">
@@ -679,7 +785,9 @@ export function AdRail({ side }: { side: "left" | "right" }) {
             slotId={adConfig.slots.sidebarRail.slotId}
             format="vertical"
             fullWidthResponsive={false}
-            minHeight={540}
+            width={160}
+            minHeight={600}
+            eager
           />
         </div>
       ) : (
@@ -755,10 +863,12 @@ export function AdRail({ side }: { side: "left" | "right" }) {
 }
 
 export function MobileAd() {
+  const [location] = useLocation();
   const adConfig = useAdSense();
   const { data: mobileData, items: downloadItems } = useMobileDownloads();
   if (isNativeApp()) return null;
   const isAdSenseActive =
+    !isAdExcludedPath(location) &&
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&
     adConfig.slots.mobileSticky.enabled &&
@@ -768,15 +878,15 @@ export function MobileAd() {
     downloadItems.length > 0 || mobileData.showDownloadBanner || !isAdSenseActive;
 
   return (
-    <div className="container max-w-6xl mx-auto px-4 my-3 space-y-3">
-      {/* 1. Gerçek Google AdSense Mobil Banner Slotu (Yönetici Panelinden Aktifse) */}
+    <div className="container max-w-6xl mx-auto px-2 sm:px-4 my-3 space-y-3">
+      {/* 1. Gerçek Google AdSense Yatay Banner Slotu (Yönetici Panelinden Aktifse) */}
       {isAdSenseActive && (
-        <div className="w-full rounded-xl overflow-hidden bg-white border border-slate-200 p-1" aria-label="Mobil reklam alanı">
+        <div className="w-full rounded-xl overflow-hidden bg-slate-50/80 border border-slate-200/80 px-2 py-1.5" aria-label="Yatay reklam alanı">
           <AdSenseUnit
             publisherId={adConfig.publisherId}
             slotId={adConfig.slots.mobileSticky.slotId}
             format="horizontal"
-            minHeight={100}
+            minHeight={90}
           />
         </div>
       )}

@@ -30,7 +30,11 @@ import {
 } from "../../shared/turkeyTime.js";
 import { getOfficialChamberPharmacies } from "./officialChambersApi.js";
 import { getEczaneAdresiDutyPharmacies } from "./eczaneAdresiApi.js";
-import { buildAdSenseSsrHeadMarkup, ensureFirestoreHydrated } from "./adminService.js";
+import {
+  buildAdSenseSsrHeadMarkup,
+  ensureFirestoreHydrated,
+  getPublicAdSenseSsrPayload,
+} from "./adminService.js";
 import {
   HEALTH_EDITORIAL_GUIDES,
   PHARMACY_FAQ_ITEMS,
@@ -830,11 +834,20 @@ function replaceMetaTags(
     );
   }
 
-  // Inject live Google AdSense verification meta + script + safe verification meta tags on indexable content pages only
+  // Inject live Google AdSense verification meta + script + safe SSR config payload on indexable content pages only
   if (!opts.robots?.includes("noindex")) {
     const adsenseHead = buildAdSenseSsrHeadMarkup();
-    if (adsenseHead) {
-      out = out.replace(/<\/head>/i, `    ${adsenseHead}\n  </head>`);
+    const ssrAdPayload = getPublicAdSenseSsrPayload();
+    const ssrAdScript =
+      ssrAdPayload.publisherId || ssrAdPayload.adsenseEnabled
+        ? `<script>window.__SSR_ADSENSE_CONFIG__=${JSON.stringify(ssrAdPayload)
+            .replace(/</g, "\\u003c")
+            .replace(/\u2028/g, "\\u2028")
+            .replace(/\u2029/g, "\\u2029")};</script>`
+        : "";
+    const headAdditions = [adsenseHead, ssrAdScript].filter(Boolean).join("\n    ");
+    if (headAdditions) {
+      out = out.replace(/<\/head>/i, `    ${headAdditions}\n  </head>`);
     }
   }
 
