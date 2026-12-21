@@ -37,35 +37,13 @@ function getDefaultQuota(): QuotaData {
 
   const initial: QuotaData = {
     limit: 200,
-    used: 14,
-    remaining: 186,
-    savedByCache: 142,
-    cacheHitRate: "91.0%",
+    used: 0,
+    remaining: 200,
+    savedByCache: 0,
+    cacheHitRate: "0.0%",
     period,
     lastRequestAt: new Date().toISOString(),
-    history: [
-      {
-        timestamp: new Date(Date.now() - 120000).toISOString(),
-        endpoint: "/pharmacies/on-duty",
-        query: "istanbul (39 ilçe nöbet listesi)",
-        fromCache: true,
-        count: 65,
-      },
-      {
-        timestamp: new Date(Date.now() - 540000).toISOString(),
-        endpoint: "/pharmacies/on-duty",
-        query: "ankara (25 ilçe nöbet listesi)",
-        fromCache: true,
-        count: 42,
-      },
-      {
-        timestamp: new Date(Date.now() - 1800000).toISOString(),
-        endpoint: "/pharmacies/on-duty",
-        query: "izmir (30 ilçe canlı senkron)",
-        fromCache: false,
-        count: 38,
-      },
-    ],
+    history: [],
   };
 
   try {

@@ -1,5 +1,6 @@
 import citiesDataJson from "@shared/cities.json";
 import { TURKEY_DISTRICTS, toTurkishSlug } from "@shared/turkeyDistricts";
+import { getIstanbulDateIso, normalizeTurkishPhone } from "@shared/turkeyTime";
 import {
   calculateDistanceKm,
   getDistrictCoordinates,
@@ -392,7 +393,7 @@ function mapEczaneAdresiToPharmacies(
   targetDistrict?: string,
   defaultDate?: string
 ): RawPharmacy[] {
-  const fallbackDate = defaultDate || new Date().toISOString().split("T")[0];
+  const fallbackDate = defaultDate || getIstanbulDateIso();
   return list.map((item: any, i: number) => {
     const rawName = String(item.name || item.eczane_adi || "").trim();
     const titleName = formatTurkishTitleCase(rawName);
@@ -411,6 +412,8 @@ function mapEczaneAdresiToPharmacies(
       item.district ||
       (targetDistrict && targetDistrict !== "Tümü" ? targetDistrict : "");
     const addrStr = String(item.address || item.adres || "").trim();
+    const normPhone = normalizeTurkishPhone(item.phone || item.telefon || "");
+    const normPhone2 = item.phone2 ? normalizeTurkishPhone(item.phone2) : null;
 
     return {
       id: String(item.id || item.slug || i),
@@ -418,8 +421,8 @@ function mapEczaneAdresiToPharmacies(
       address: addrStr,
       landmark: item.landmark || item.adres_tarifi || null,
       addressDescription: item.addressDescription || null,
-      phone: item.phone || item.telefon || "",
-      phone2: item.phone2 || null,
+      phone: normPhone.isValid ? normPhone.formatted : "",
+      phone2: normPhone2?.isValid ? normPhone2.formatted : null,
       location: {
         latitude: hasExactLocation ? rawLat : null,
         longitude: hasExactLocation ? rawLng : null,
@@ -481,7 +484,7 @@ export async function fetchDutyPharmaciesAuto(
           );
           return {
             day: d.day || "Bugün",
-            date: d.date || new Date().toISOString().split("T")[0],
+            date: d.date || getIstanbulDateIso(),
             count: list.length,
             pharmacies: list,
           };
@@ -518,7 +521,7 @@ export async function fetchDutyPharmaciesAuto(
         days: [
           {
             day: "Bugün",
-            date: proxyRes.date || new Date().toISOString().split("T")[0],
+            date: proxyRes.date || getIstanbulDateIso(),
             count: mapped.length,
             pharmacies: mapped,
           },
@@ -561,7 +564,7 @@ export async function fetchDutyPharmaciesAuto(
           days: [
             {
               day: "Bugün",
-              date: eaRes.date || new Date().toISOString().split("T")[0],
+              date: eaRes.date || getIstanbulDateIso(),
               count: mapped.length,
               pharmacies: mapped,
             },
@@ -648,7 +651,7 @@ export async function fetchNearbyPharmaciesAuto(
         days: [
           {
             day: "Bugün",
-            date: proxyRes.data.date || new Date().toISOString().split("T")[0],
+            date: proxyRes.data.date || getIstanbulDateIso(),
             count: mapped.length,
             pharmacies: mapped,
           },
@@ -673,7 +676,7 @@ export async function fetchNearestPharmaciesByCoordsAuto(
   limit = 15,
   seedPharmacies: RawPharmacy[] = []
 ): Promise<{ date: string; pharmacies: RawPharmacy[]; sourceName: string }> {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getIstanbulDateIso();
   let fetchedList: RawPharmacy[] = [];
   let date = today;
   let sourceName = "Resmi Konum Bazlı Nöbetçi Eczane Servisi";

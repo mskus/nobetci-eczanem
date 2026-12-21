@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { escapeHtml, normalizeTurkishPhone } from "@shared/turkeyTime";
 import { formatDistance, calculateDistanceKm } from "@/lib/turkeyGeoData";
 import { useLanguage } from "@/lib/i18n";
 
@@ -44,6 +45,7 @@ export function RealLeafletMap({
   const markersRef = useRef<L.Marker[]>([]);
   const userMarkerRef = useRef<L.Marker | null>(null);
   const prevPharmaciesSigRef = useRef<string>("");
+  const [tileError, setTileError] = useState(false);
 
   // Initialize map & attach ResizeObserver so container never clips or shifts center
   useEffect(() => {
@@ -58,10 +60,13 @@ export function RealLeafletMap({
         attributionControl: true,
       });
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
         maxZoom: 19,
-      }).addTo(map);
+      });
+      tileLayer.on("tileerror", () => setTileError(true));
+      tileLayer.on("load", () => setTileError(false));
+      tileLayer.addTo(map);
 
       mapInstanceRef.current = map;
     }
@@ -115,7 +120,7 @@ export function RealLeafletMap({
 
       uMarker.bindPopup(`
         <div style="padding: 4px; font-weight: bold; color: #1d4ed8; font-size: 12px;">
-          📍 ${t.yourLocationPopup}
+          📍 ${escapeHtml(t.yourLocationPopup)}
         </div>
       `);
 
@@ -216,15 +221,20 @@ export function RealLeafletMap({
           ? `<div style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 800; margin-bottom: 4px;">📍 ${formatDistance(pharmacy.distance)}</div>`
           : "";
 
+      const normPhone = normalizeTurkishPhone(pharmacy.phone);
+      const callAnchorHtml = normPhone.isValid
+        ? `<a href="${escapeHtml(normPhone.telHref)}" style="display: inline-block; background: #fdebec; color: #dc2626; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${escapeHtml(t.callBtn)}</a>`
+        : "";
+
       const popupHtml = `
         <div style="font-family: inherit; padding: 4px; min-width: 175px;">
-          <div style="color: #dc2626; font-size: 10px; font-weight: 800; text-transform: uppercase;">#${index + 1} · ${t.dutyPharmacyBadge}</div>
-          <div style="font-size: 13px; font-weight: 800; color: #111; margin: 2px 0;">${pharmacy.name}</div>
+          <div style="color: #dc2626; font-size: 10px; font-weight: 800; text-transform: uppercase;">#${index + 1} · ${escapeHtml(t.dutyPharmacyBadge)}</div>
+          <div style="font-size: 13px; font-weight: 800; color: #111; margin: 2px 0;">${escapeHtml(pharmacy.name)}</div>
           ${distanceBadge}
-          <div style="font-size: 11px; color: #555; margin-bottom: 6px; line-height: 1.3;">${pharmacy.address || pharmacy.district?.name || ""}</div>
+          <div style="font-size: 11px; color: #555; margin-bottom: 6px; line-height: 1.3;">${escapeHtml(pharmacy.address || pharmacy.district?.name || "")}</div>
           <div style="display: flex; gap: 6px;">
-            <a href="tel:${pharmacy.phone.replace(/[^0-9+]/g, "")}" style="display: inline-block; background: #fdebec; color: #dc2626; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${t.callBtn}</a>
-            <a href="${mapsUrl}" target="_blank" rel="noreferrer" style="display: inline-block; background: #dc2626; color: #fff; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${t.directionsBtn}</a>
+            ${callAnchorHtml}
+            <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noreferrer" style="display: inline-block; background: #dc2626; color: #fff; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${escapeHtml(t.directionsBtn)}</a>
           </div>
         </div>
       `;
@@ -282,6 +292,11 @@ export function RealLeafletMap({
         className="map-canvas w-full h-full relative z-0"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
       />
+      {tileError && (
+        <div className="absolute top-2 left-2 z-[400] bg-white/95 text-slate-800 border border-amber-300 rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-xs pointer-events-none">
+          Harita katmanı yüklenemedi — alttaki liste ve yol tarifi bağlantıları kullanılabilir.
+        </div>
+      )}
     </div>
   );
 }

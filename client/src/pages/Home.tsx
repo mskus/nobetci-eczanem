@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { toTurkishSlug } from "@shared/turkeyDistricts";
+import {
+  getDutyShiftDateIso,
+  getIstanbulDateIso,
+  normalizeTurkishPhone,
+} from "@shared/turkeyTime";
 import {
   LANG_HOME_PATHS,
   TOURIST_GUIDE_PATHS,
@@ -45,9 +50,14 @@ import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { useAdSense } from "@/lib/adsenseService";
 import { RealLeafletMap } from "@/components/RealLeafletMap";
 import { ShowPharmacistBanner } from "@/components/ShowPharmacistCard";
-import { PrintableDutyPosterModal } from "@/components/PrintableDutyPosterModal";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { updateMultilingualSEOMeta, useLanguage } from "@/lib/i18n";
+
+const PrintableDutyPosterModal = lazy(() =>
+  import("@/components/PrintableDutyPosterModal").then((m) => ({
+    default: m.PrintableDutyPosterModal,
+  }))
+);
 import {
   formatDistance,
   calculateDistanceKm,
@@ -71,37 +81,7 @@ import {
   type DayDutyGroup,
 } from "@/lib/pharmacyService";
 
-function formatCleanPhone(phoneStr?: string | null): string {
-  if (!phoneStr) return "Telefon Et";
-  const parts = phoneStr
-    .split(/[\/,;]+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return "Telefon Et";
-
-  return parts
-    .map((part) => {
-      const digits = part.replace(/[^0-9]/g, "");
-      if (digits.length === 10) {
-        return `0 (${digits.slice(0, 3)}) ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
-      }
-      if (digits.length === 11 && digits.startsWith("0")) {
-        return `0 (${digits.slice(1, 4)}) ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9, 11)}`;
-      }
-      if (digits.length === 12 && digits.startsWith("90")) {
-        const local = digits.slice(2);
-        return `0 (${local.slice(0, 3)}) ${local.slice(3, 6)} ${local.slice(6, 8)} ${local.slice(8, 10)}`;
-      }
-      return part;
-    })
-    .join(" / ");
-}
-
-function getPrimaryTelHref(phoneStr?: string | null): string {
-  if (!phoneStr) return "";
-  const first = phoneStr.split(/[\/,;]+/)[0] || phoneStr;
-  return first.replace(/[^0-9+]/g, "");
-}
+// Phone normalization handled via @shared/turkeyTime normalizeTurkishPhone
 
 function FormattedAddress({
   address,
@@ -217,12 +197,12 @@ function InlineListAd({ index }: { index: number }) {
         ]
       : [
           {
-            title: "En Yakın 7/24 Acil Hastane & ASM",
-            subtitle: "Konumunuza en yakın hastane, ASM ve sağlık kabinleri.",
+            title: "En Yakın Hastane & Acil Servis",
+            subtitle: "Konumunuza en yakın hastane, ASM ve sağlık birimleri.",
             tag: "ACİL SAĞLIK",
             cta: "En Yakın Hastaneleri Gör",
             link: "/en-yakin-hastane",
-            highlight: "81 İl Canlı Harita",
+            highlight: "81 İl Harita & İletişim",
           },
           {
             title: "SGK İlaç Katkı Payı Hesapla",
@@ -316,8 +296,8 @@ function PharmacyCard({
     pharmacy.dataQuality?.status === "rejected" ||
     pharmacy.address.trim() === "";
 
-  const cleanPhone = getPrimaryTelHref(pharmacy.phone);
-  const displayPhone = formatCleanPhone(pharmacy.phone);
+  const normPhone = normalizeTurkishPhone(pharmacy.phone);
+  const displayPhone = normPhone.isValid ? normPhone.formatted : "";
 
   const mapsUrl =
     pharmacy.mapsUrl ||
@@ -427,20 +407,31 @@ function PharmacyCard({
         </div>
       </div>
 
-      {/* Mobil Ergonomik Aksiyon Butonları (Tam Telefon Numarası + Tek Tık Aksiyonlar) */}
+      {/* Mobil Ergonomik Aksiyon Butonları (Doğrulanmış Telefon + Tek Tık Aksiyonlar) */}
       <div className="mt-auto pt-2 space-y-2">
-        <a
-          className="w-full min-h-11 rounded-xl border border-red-200 bg-red-50/90 hover:bg-red-100 text-red-800 flex items-center justify-center gap-2 font-black text-sm sm:text-[15px] py-2.5 px-3 transition-colors tabular-nums text-center"
-          href={cleanPhone ? `tel:${cleanPhone}` : undefined}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (!cleanPhone) event.preventDefault();
-          }}
-          title={displayPhone}
-        >
-          <Phone size={16} className="shrink-0 text-red-600" />
-          <span className="break-words leading-tight">{displayPhone || t.callBtn}</span>
-        </a>
+        {normPhone.isValid ? (
+          <a
+            className="w-full min-h-11 rounded-xl border border-red-200 bg-red-50/90 hover:bg-red-100 text-red-800 flex items-center justify-center gap-2 font-black text-sm sm:text-[15px] py-2.5 px-3 transition-colors tabular-nums text-center"
+            href={normPhone.telHref}
+            onClick={(event) => event.stopPropagation()}
+            title={displayPhone}
+          >
+            <Phone size={16} className="shrink-0 text-red-600" />
+            <span className="break-words leading-tight">{displayPhone}</span>
+          </a>
+        ) : (
+          <div className="w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 flex items-center justify-center gap-2 font-semibold text-xs py-2.5 px-3 text-center">
+            <Phone size={14} className="shrink-0 text-slate-400" />
+            <span>Telefon kaydı bulunamadı ·</span>
+            <Link
+              href="/iletisim"
+              onClick={(event) => event.stopPropagation()}
+              className="underline font-bold text-red-700 hover:text-red-800"
+            >
+              Bildir
+            </Link>
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           <a
@@ -537,7 +528,7 @@ export default function Home() {
   const [isManualAreaFilter, setIsManualAreaFilter] = useState<boolean>(
     Boolean(routeResolution.hasRouteParam && routeResolution.valid && routeResolution.city)
   );
-  const [selectedDayIndex, setSelectedDayIndex] = useState(1);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
   const [expandedGuideId, setExpandedGuideId] = useState<string | null>(
@@ -551,7 +542,7 @@ export default function Home() {
       return [
         {
           day: "Bugün",
-          date: raw.date || new Date().toISOString().split("T")[0],
+          date: raw.date || getDutyShiftDateIso(),
           count: raw.pharmacies.length,
           pharmacies: raw.pharmacies,
         },
@@ -562,6 +553,9 @@ export default function Home() {
 
   const [loading, setLoading] = useState(!ssrInitial);
   const [daysData, setDaysData] = useState<DayDutyGroup[]>(() => ssrInitial || []);
+  const [sourceMeta, setSourceMeta] = useState<{ name: string; url?: string }>(() => ({
+    name: ssrInitial ? "Resmi Nöbetçi Eczane Kayıtları (Ön Yükleme)" : "Resmi Nöbetçi Eczane Servisi",
+  }));
   const [selectedPharmacy, setSelectedPharmacy] = useState(0);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(
     cachedLoc
@@ -604,6 +598,7 @@ export default function Home() {
             pharmacies: result.pharmacies,
           },
         ]);
+        setSourceMeta({ name: result.sourceName || "Resmi Konum Bazlı Nöbetçi Eczane Servisi" });
         setSelectedDayIndex(0);
         setSelectedPharmacy(0);
         setIsLocationSorted(Boolean(fromGps));
@@ -681,6 +676,7 @@ export default function Home() {
       if (seq !== fetchSeqRef.current) return;
       if (result.success && result.days.length > 0) {
         setDaysData(result.days);
+        setSourceMeta({ name: result.sourceName, url: result.sourceUrl });
         const todayIdx = result.days.findIndex((d) => d.day === "Bugün");
         setSelectedDayIndex(todayIdx !== -1 ? todayIdx : 0);
         setSelectedPharmacy(0);
@@ -837,36 +833,40 @@ export default function Home() {
       document.head.appendChild(scriptEl);
     }
     const areaTitle = district && district !== "Tümü" ? `${city} ${district}` : city;
+    const listedPharmacies = activePharmacies.slice(0, 30);
     scriptEl.textContent = JSON.stringify({
       "@context": "https://schema.org",
       "@type": "ItemList",
       name: `${areaTitle} Nöbetçi Eczaneleri`,
-      numberOfItems: activePharmacies.length,
-      itemListElement: activePharmacies.slice(0, 30).map((p, idx) => ({
-        "@type": "ListItem",
-        position: idx + 1,
-        item: {
-          "@type": "Pharmacy",
-          name: p.name,
-          telephone: p.phone || undefined,
-          address: {
-            "@type": "PostalAddress",
-            streetAddress: p.address,
-            addressLocality: p.district?.name || city,
-            addressRegion: p.city?.name || city,
-            addressCountry: "TR",
+      numberOfItems: listedPharmacies.length,
+      itemListElement: listedPharmacies.map((p, idx) => {
+        const normP = normalizeTurkishPhone(p.phone);
+        return {
+          "@type": "ListItem",
+          position: idx + 1,
+          item: {
+            "@type": "Pharmacy",
+            name: p.name,
+            ...(normP.isValid ? { telephone: normP.telHref.replace(/^tel:/, "") } : {}),
+            address: {
+              "@type": "PostalAddress",
+              streetAddress: p.address || "",
+              addressLocality: p.district?.name || city,
+              addressRegion: p.city?.name || city,
+              addressCountry: "TR",
+            },
+            ...(p.location?.latitude && p.location?.longitude
+              ? {
+                  geo: {
+                    "@type": "GeoCoordinates",
+                    latitude: p.location.latitude,
+                    longitude: p.location.longitude,
+                  },
+                }
+              : {}),
           },
-          ...(p.location?.latitude && p.location?.longitude
-            ? {
-                geo: {
-                  "@type": "GeoCoordinates",
-                  latitude: p.location.latitude,
-                  longitude: p.location.longitude,
-                },
-              }
-            : {}),
-        },
-      })),
+        };
+      }),
     });
     return () => {
       const existing = document.getElementById(scriptId);
@@ -1174,8 +1174,58 @@ export default function Home() {
             </div>
           </div>
 
+          {/* Veri Kaynağı, Türkiye Saati Güncellemesi & Hata Bildirimi */}
+          {(() => {
+            const trToday = getIstanbulDateIso();
+            const trShift = getDutyShiftDateIso();
+            const listDate = activeDayGroup?.date;
+            const isFreshDate = !listDate || listDate === trToday || listDate === trShift;
+            return (
+              <div className="mt-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/90 text-[11px] sm:text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>
+                    <strong className="text-slate-900">Veri Kaynağı:</strong>{" "}
+                    {sourceMeta.url ? (
+                      <a
+                        href={sourceMeta.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline font-semibold text-slate-800 hover:text-red-700"
+                      >
+                        {sourceMeta.name}
+                      </a>
+                    ) : (
+                      <span className="font-semibold text-slate-800">{sourceMeta.name}</span>
+                    )}
+                  </span>
+                  {listDate && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <span>
+                        <strong className="text-slate-900">Nöbet Tarihi:</strong>{" "}
+                        <span className="font-mono font-bold">{listDate}</span> (Türkiye Saati · 09:00 devri)
+                      </span>
+                    </>
+                  )}
+                  {!isFreshDate && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-bold">
+                      <AlertTriangle size={12} className="shrink-0" />
+                      Liste tarihi bugünün nöbet devriyle eşleşmiyor olabilir; yola çıkmadan önce telefonla teyit edin.
+                    </span>
+                  )}
+                </div>
+                <Link
+                  href="/iletisim"
+                  className="font-bold text-red-700 hover:underline whitespace-nowrap"
+                >
+                  Hatalı bilgi / veri hatası bildir →
+                </Link>
+              </div>
+            );
+          })()}
+
           {/* 15 Dilde "Eczacıya Göster" Anlık İletişim Kartı + Turist İlaç Rehberi */}
-          <div className="mt-4 mb-2 space-y-2.5">
+          <div className="mt-3 mb-2 space-y-2.5">
             <ShowPharmacistBanner />
             {lang !== "tr" && (
               <Link
@@ -1318,7 +1368,7 @@ export default function Home() {
                 <span className="w-5 h-5 rounded-md bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
                   4
                 </span>
-                <span className="truncate">7/24 İlk Yardım</span>
+                <span className="truncate">Acil İlk Yardım</span>
               </Link>
               <Link
                 href="/ilac-etkilesim"
@@ -1574,7 +1624,7 @@ export default function Home() {
 
           <div className="pt-5 border-t border-gray-100">
             <h3 className="text-xs font-black text-gray-500 uppercase tracking-wider mb-2.5">
-              81 İl Nöbetçi Eczaneler
+              {cityList.length} İl Nöbetçi Eczaneler
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {cityList.map((c) => (
@@ -1597,17 +1647,21 @@ export default function Home() {
           </div>
         </div>
       </section>
-      {/* A4 Eczane Vitrin Çıktısı & PDF Modalı */}
-      <PrintableDutyPosterModal
-        open={posterOpen}
-        onClose={() => setPosterOpen(false)}
-        pharmacies={activePharmacies}
-        city={city}
-        district={district}
-        dayLabel={translateDayLabel(activeDayGroup?.day) || "Bugün"}
-        dutyDate={activeDayGroup?.date}
-        userLocation={userLocation}
-      />
+      {/* A4 Eczane Vitrin Çıktısı & PDF Modalı (Yalnızca Açıldığında Yüklenir) */}
+      {posterOpen && (
+        <Suspense fallback={null}>
+          <PrintableDutyPosterModal
+            open={posterOpen}
+            onClose={() => setPosterOpen(false)}
+            pharmacies={activePharmacies}
+            city={city}
+            district={district}
+            dayLabel={translateDayLabel(activeDayGroup?.day) || "Bugün"}
+            dutyDate={activeDayGroup?.date}
+            userLocation={userLocation}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

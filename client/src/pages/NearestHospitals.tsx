@@ -20,6 +20,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
+import { escapeHtml, normalizeTurkishPhone } from "@shared/turkeyTime";
 import {
   HealthFacility,
   FacilityType,
@@ -176,18 +177,18 @@ function HospitalLeafletMap({
         }).addTo(map);
 
         const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${fac.location.latitude},${fac.location.longitude}`;
-        const cleanPopupPhone = fac.phone ? fac.phone.replace(/[^0-9+]/g, "") : "";
-        const popupCallBtn = cleanPopupPhone
-          ? `<a href="tel:${cleanPopupPhone}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>`
+        const normFacPhone = normalizeTurkishPhone(fac.phone);
+        const popupCallBtn = normFacPhone.isValid
+          ? `<a href="${escapeHtml(normFacPhone.telHref)}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>`
           : `<a href="tel:182" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">182 MHRS</a>`;
         const popupContent = `
           <div style="font-family:sans-serif;padding:4px;min-width:185px;">
-            <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${color};">#${idx + 1} · ${fac.typeName}</span>
-            <strong style="display:block;font-size:13px;margin:2px 0;color:#111827;">${fac.name}</strong>
-            <p style="font-size:11px;color:#4b5563;margin:0 0 6px 0;">${fac.address}</p>
+            <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${color};">#${idx + 1} · ${escapeHtml(fac.typeName)}</span>
+            <strong style="display:block;font-size:13px;margin:2px 0;color:#111827;">${escapeHtml(fac.name)}</strong>
+            <p style="font-size:11px;color:#4b5563;margin:0 0 6px 0;">${escapeHtml(fac.address)}</p>
             <div style="display:flex;gap:4px;">
               ${popupCallBtn}
-              <a href="${mapsUrl}" target="_blank" rel="noreferrer" style="flex:1;text-align:center;background:#dc2626;color:#ffffff;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Yol Tarifi</a>
+              <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noreferrer" style="flex:1;text-align:center;background:#dc2626;color:#ffffff;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Yol Tarifi</a>
             </div>
           </div>
         `;

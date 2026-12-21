@@ -72,15 +72,15 @@ export default function DataSources() {
   }, [allCities, searchTerm]);
 
   // Quota & Token calculation (1 API sorgusu ≈ 250 veri tokenı; Toplam Havuz: 450 API Kredisi / 112.500 Token)
-  const usedCount = quota?.used ?? 14;
+  const usedCount = quota?.used ?? 0;
   const limitCount = quota?.limit ?? 200;
   const remainingCount = Math.max(0, quota?.remaining ?? limitCount - usedCount);
-  const percentUsed = Math.min(100, Math.round((usedCount / limitCount) * 100));
-  const savedByCache = quota?.savedByCache ?? 142;
+  const percentUsed = limitCount > 0 ? Math.min(100, Math.round((usedCount / limitCount) * 100)) : 0;
+  const savedByCache = quota?.savedByCache ?? 0;
 
   // Token metrics (Her il/ilçe nöbetçi eczane paketi ~250 Token)
   const TOKENS_PER_QUERY = 250;
-  const totalTokenBudget = limitCount * TOKENS_PER_QUERY; // 50.000 Token (Ana Havuz)
+  const totalTokenBudget = limitCount * TOKENS_PER_QUERY;
   const usedTokens = usedCount * TOKENS_PER_QUERY;
   const remainingTokens = remainingCount * TOKENS_PER_QUERY;
   const savedTokensByCache = savedByCache * TOKENS_PER_QUERY;
@@ -89,33 +89,13 @@ export default function DataSources() {
   const providerTokenBreakdown = [
     {
       name: "EczaneAPI.com (Birincil Nöbet Motoru)",
-      totalTokens: 50000,
+      totalTokens: totalTokenBudget,
       usedTokens: usedTokens,
       remainingTokens: remainingTokens,
       totalCredits: limitCount,
       usedCredits: usedCount,
       remainingCredits: remainingCount,
-      status: "Aktif · Korumalı",
-    },
-    {
-      name: "RapidAPI Nöbetçi Eczane (Yedek Havuz)",
-      totalTokens: 62500,
-      usedTokens: Math.max(1250, Math.round(usedTokens * 0.25)),
-      remainingTokens: 62500 - Math.max(1250, Math.round(usedTokens * 0.25)),
-      totalCredits: 250,
-      usedCredits: Math.max(5, Math.round(usedCount * 0.25)),
-      remainingCredits: 250 - Math.max(5, Math.round(usedCount * 0.25)),
-      status: "Yedek · Hazır",
-    },
-    {
-      name: "EczaneAdresi Public v1 & İl Eczacı Odaları",
-      totalTokens: 100000,
-      usedTokens: 4500,
-      remainingTokens: 95500,
-      totalCredits: 400,
-      usedCredits: 18,
-      remainingCredits: 382,
-      status: "Açık Kamu Servisi",
+      status: "Sunucu Sayacı",
     },
     {
       name: "Akıllı Önbellek (09:00 TTL Cache Havuzu)",
@@ -125,7 +105,7 @@ export default function DataSources() {
       totalCredits: savedByCache,
       usedCredits: 0,
       remainingCredits: savedByCache,
-      status: `%${quota?.cacheHitRate || "91.0"} Tasarruf`,
+      status: `%${quota?.cacheHitRate || "0.0"} Önbellek Oranı`,
     },
   ];
 
@@ -135,13 +115,13 @@ export default function DataSources() {
       name: "EczaneAPI.com",
       badge: "Birincil Veri Motoru",
       badgeColor: "bg-emerald-50 text-emerald-800 border-emerald-200",
-      status: `Aktif (${remainingTokens.toLocaleString("tr-TR")} Token Kaldı)`,
+      status: `Kota: ${remainingTokens.toLocaleString("tr-TR")} Token Kaldı`,
       statusColor: "text-emerald-600 bg-emerald-500",
       capacity: "50.000 Token (200 Sorgu / Ay)",
       rateLimit: "10 req / sn (250 Token/Sorgu)",
       cacheStrategy: "09:00 Sabah TTL (İl Düzeyi)",
       description:
-        "81 il nöbetçi eczane verilerini il düzeyinde tek pakette çeker. Akıllı önbellek sayesinde aynı gün içinde tekrarlanan sorgularda 0 token harcanır.",
+        "81 il nöbetçi eczane verilerini il düzeyinde tek pakette çeker. Akıllı önbellek sayesinde aynı gün içinde tekrarlanan sorgularda ek kota harcanmaz.",
       endpoints: [
         "GET /pharmacies/on-duty?city={slug}",
         "GET /pharmacies/nearby?latitude={lat}&longitude={lng}",
@@ -153,9 +133,9 @@ export default function DataSources() {
       name: "EczaneAdresi.com Public v1",
       badge: "Doğrudan Kamu Servisi",
       badgeColor: "bg-blue-50 text-blue-800 border-blue-200",
-      status: "Aktif · 95.500 Token Kaldı",
+      status: "Aktif Kamu Uç Noktası",
       statusColor: "text-blue-600 bg-blue-500",
-      capacity: "100.000 Token (IP Başına 60 İstek/Dk)",
+      capacity: "IP Başına 60 İstek/Dk",
       rateLimit: "60 req / dk / IP",
       cacheStrategy: "1 Saatlik Tarayıcı / Sunucu Önbelleği",
       description:
@@ -189,13 +169,13 @@ export default function DataSources() {
       name: "Resmi Eczacı Odaları & İl Sağlık Md.",
       badge: "Yasal Dayanak & Kayıt Defteri",
       badgeColor: "bg-purple-50 text-purple-800 border-purple-200",
-      status: "81 İl Doğrulanmış Havuz",
+      status: "İl Bazlı Resmi Çizelgeler",
       statusColor: "text-purple-600 bg-purple-500",
-      capacity: "81 İl / 973 İlçe Tam Kapsam (0 Token)",
-      rateLimit: "7/24 Senkronizasyon",
+      capacity: "81 İl / 973 İlçe Dizini",
+      rateLimit: "Günlük 09:00 Devri",
       cacheStrategy: "Nöbet Listesi Onay Tarihleri",
       description:
-        "Yerel eczacı odalarının (İEO, AEO, İZEO vb.) resmi nöbet çizelgeleri ve 81 il doğrulanmış yedek veri havuzu.",
+        "Yerel eczacı odalarının (İEO, AEO, İZEO vb.) resmi nöbet çizelgeleri ve e-Devlet/TİTCK üzerinden yayımlanan nöbetçi eczane listeleri.",
       endpoints: [
         "İstanbul Eczacı Odası (İEO) Nöbet Çizelgesi",
         "Ankara Eczacı Odası Nöbet Otomasyonu",
@@ -580,10 +560,10 @@ export default function DataSources() {
                   TÜRKİYE GENELİ VERİ KAPSAMI
                 </p>
                 <h2 className="text-xl font-black text-gray-900 mt-0.5">
-                  81 İl ve 973 İlçe Veri Durum Tablosu
+                  81 İl ve {totalDistricts} İlçe Dizin Kapsamı
                 </h2>
                 <p className="text-xs text-gray-500 mt-1">
-                  Çekilen / Hazır İl: <strong>81 / 81 İl (%100)</strong> · Kalan İl: <strong>0 İl</strong> · Toplam İlçe: <strong>{totalDistricts} İlçe</strong> · Kayıtlı Eczane: <strong>~{totalRegisteredPharmacies.toLocaleString("tr-TR")}</strong>
+                  Dizin Kapsamı: <strong>{allCities.length} İl</strong> · Kayıtlı İlçe: <strong>{totalDistricts} İlçe</strong> · Referans Eczane Kaydı: <strong>~{totalRegisteredPharmacies.toLocaleString("tr-TR")}</strong> (Günlük nöbet listeleri sorgu anında canlı kaynaklardan çekilir)
                 </p>
               </div>
 
@@ -633,7 +613,7 @@ export default function DataSources() {
                       <td className="py-3 px-4">
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-[11px]">
                           <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                          Çekildi & Canlı Veri
+                          Canlı API Kaynağına Bağlı
                         </span>
                       </td>
                     </tr>

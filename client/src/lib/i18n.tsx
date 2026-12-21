@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   ALL_SEO_LANGS,
   LANG_HOME_PATHS,
+  TOURIST_CITY_NAMES,
+  TOURIST_DISTRICTS,
   TOURIST_GUIDE_PATHS,
   buildLandmarkPath,
   buildLocalizedAreaPath,
@@ -450,7 +452,7 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     refreshGpsBtn: "Use My GPS",
     sortedByNearestBadge: "Sorted from nearest to farthest",
     allDistrictsText: "ALL DISTRICTS",
-    dutyPharmaciesHeading: "Pharmacies on Duty (Open 24/7)",
+    dutyPharmaciesHeading: "Pharmacies on Duty",
     dayYesterday: "Yesterday",
     dayToday: "Today",
     dayTomorrow: "Tomorrow",
@@ -461,14 +463,14 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     addressDirectionTag: "LANDMARK",
     yourLocationPopup: "Your Location",
     seoTitleTemplate: (area: string) =>
-      `${area} Pharmacy on Duty (Open 24/7 Today) · Nearest Open Pharmacy in Turkey`,
+      `${area} Pharmacy on Duty · Open Night & Holiday Pharmacies`,
     seoDescTemplate: (area: string) =>
-      `Find open 24/7 on-duty pharmacies (Nöbetçi Eczane) in ${area}, Turkey. Live GPS map, walking/driving directions, phone numbers, and nearest emergency hospitals.`,
+      `Find open on-duty pharmacies (Nöbetçi Eczane) in ${area}, Turkey. Live map, directions, verified phone numbers, and duty hours (19:00–09:00).`,
     seoKeywords:
-      "pharmacy on duty turkey, open pharmacy near me istanbul, 24 hour pharmacy antalya, night pharmacy ankara izmir, emergency hospital turkey, medicine prices turkey",
-    multilingualSeoHeading: "24/7 On-Duty Pharmacies & Emergency Healthcare in Turkey (15 Languages)",
+      "pharmacy on duty turkey, open pharmacy near me istanbul, pharmacy antalya, night pharmacy ankara izmir, emergency hospital turkey, medicine prices turkey",
+    multilingualSeoHeading: "On-Duty Pharmacies & Emergency Healthcare in Turkey (15 Languages)",
     multilingualSeoSub:
-      "Instant GPS locator for tourists, expats, and residents across all 81 provinces and 973 districts of Turkey.",
+      "Instant GPS locator for tourists, expats, and residents across all 81 provinces of Turkey.",
     faqHeading: "Frequently Asked Questions (FAQ)",
     faqSubheading: "Everything you need to know about 24/7 duty pharmacies, emergency hospitals, and healthcare in Turkey.",
     faqs: [
@@ -546,7 +548,7 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     refreshGpsBtn: "تفعيل موقعي GPS",
     sortedByNearestBadge: "مرتبة من الأقرب إلى الأبعد",
     allDistrictsText: "جميع المناطق",
-    dutyPharmaciesHeading: "الصيدليات المناوبة المفتوحة (24 ساعة)",
+    dutyPharmaciesHeading: "الصيدليات المناوبة المفتوحة",
     dayYesterday: "أمس",
     dayToday: "اليوم",
     dayTomorrow: "غداً",
@@ -557,11 +559,11 @@ export const UI_DICTIONARY: Record<SupportedLang, UITranslations> = {
     addressDirectionTag: "وصف العنوان",
     yourLocationPopup: "موقعك الحالي",
     seoTitleTemplate: (area: string) =>
-      `صيدلية مناوبة في ${area} (مفتوحة الآن 24 ساعة) · أقرب صيدلية في تركيا`,
+      `صيدلية مناوبة في ${area} · الصيدليات المفتوحة اليوم في تركيا`,
     seoDescTemplate: (area: string) =>
-      `ابحث عن أقرب صيدلية مناوبة مفتوحة الآن في ${area}، تركيا. خريطة مباشرة عبر GPS، أرقام الهواتف، اتجاهات الطريق وأقرب مستشفى طوارئ 24/7.`,
+      `ابحث عن الصيدليات المناوبة المفتوحة اليوم في ${area}، تركيا. خريطة مباشرة، أرقام الهواتف، اتجاهات الطريق ومواعيد المناوبة.`,
     seoKeywords:
-      "صيدلية مناوبة تركيا, أقرب صيدلية مفتوحة اسطنبول, صيدلية 24 ساعة أنطاليا, صيدلية ليلية تركيا, أقرب مستشفى طوارئ تركيا, أسعار الأدوية في تركيا",
+      "صيدلية مناوبة تركيا, أقرب صيدلية مفتوحة اسطنبول, صيدلية أنطاليا, صيدلية ليلية تركيا, أقرب مستشفى طوارئ تركيا, أسعار الأدوية في تركيا",
     multilingualSeoHeading: "دليل الصيدليات المناوبة ومستشفيات الطوارئ في تركيا (15 لغة)",
     multilingualSeoSub:
       "خدمة تحديد الموقع الفوري للسياح والمقيمين في جميع ولايات تركيا الـ 81 على مدار الساعة.",
@@ -1701,19 +1703,6 @@ export function updateMultilingualSEOMeta(lang: SupportedLang, areaText = "Türk
   const dict = UI_DICTIONARY[lang] || UI_DICTIONARY.tr;
   const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang) || SUPPORTED_LANGUAGES[0];
 
-  document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;
-  document.documentElement.dir = isRtlLang(lang) ? "rtl" : "ltr";
-
-  const title = dict.seoTitleTemplate(areaText);
-  const desc = dict.seoDescTemplate(areaText);
-
-  document.title = title;
-
-  const setMeta = (selector: string, content: string) => {
-    const el = document.querySelector(selector);
-    if (el) el.setAttribute("content", content);
-  };
-
   const cleanOrigin =
     window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
       ? "https://nobetcieczane.life"
@@ -1721,51 +1710,127 @@ export function updateMultilingualSEOMeta(lang: SupportedLang, areaText = "Türk
   const cleanPathname = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
   const canonicalUrl = `${cleanOrigin}${cleanPathname}`;
 
+  const parsed = parseLocalizedAreaPath(cleanPathname, getLocalCities());
+  const isLangHome = ALL_SEO_LANGS.some((l) => LANG_HOME_PATHS[l] === cleanPathname);
+  const isHighIntent = Boolean(isHighIntentHomePath(cleanPathname));
+  const isTylenolPage = cleanPathname === "/en/tylenol-in-turkey";
+  const isGuideCluster = Boolean(isTouristGuidePath(cleanPathname)) && !isTylenolPage;
+
+  // Always strip obsolete meta keywords
+  document.querySelector('meta[name="keywords"]')?.remove();
+
   const canonicalEl = document.querySelector('link[rel="canonical"]');
   if (canonicalEl) canonicalEl.setAttribute("href", canonicalUrl);
 
-  setMeta('meta[name="title"]', title);
-  setMeta('meta[name="description"]', desc);
-  setMeta('meta[name="keywords"]', dict.seoKeywords);
-  setMeta('meta[property="og:url"]', canonicalUrl);
-  setMeta('meta[property="og:title"]', title);
-  setMeta('meta[property="og:description"]', desc);
-  setMeta('meta[property="og:locale"]', langMeta.locale);
-  setMeta('meta[name="twitter:title"]', title);
-  setMeta('meta[name="twitter:description"]', desc);
+  const setMeta = (selector: string, content: string) => {
+    const el = document.querySelector(selector);
+    if (el) el.setAttribute("content", content);
+  };
 
-  // Sync hreflang link cluster dynamically across all 15 languages
-  const parsed = parseLocalizedAreaPath(cleanPathname, getLocalCities());
-  const isHomeLike =
-    ALL_SEO_LANGS.some((l) => LANG_HOME_PATHS[l] === cleanPathname) ||
-    Boolean(isHighIntentHomePath(cleanPathname));
-  const isGuideLike = Boolean(isTouristGuidePath(cleanPathname));
+  // On Turkish-only static tool/blog/legal routes, keep document lang tr and page-specific metadata
+  if (!isLangHome && !isHighIntent && !isGuideCluster && !isTylenolPage && !parsed) {
+    document.documentElement.lang = "tr";
+    document.documentElement.dir = "ltr";
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => el.remove());
+    return;
+  }
 
-  for (const target of ALL_SEO_LANGS) {
-    const hreflangCode = target === "zh" ? "zh-Hans" : target;
-    let targetPath: string | null = null;
-    if (isHomeLike) {
-      targetPath = LANG_HOME_PATHS[target];
-    } else if (isGuideLike) {
-      targetPath = TOURIST_GUIDE_PATHS[target];
-    } else if (parsed) {
-      targetPath = parsed.landmark
-        ? buildLandmarkPath(target, parsed.landmark.slug)
-        : buildLocalizedAreaPath(target, parsed.city.slug, parsed.district?.slug);
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;
+  document.documentElement.dir = isRtlLang(lang) ? "rtl" : "ltr";
+
+  // High-intent standalone pages (/en/pharmacy-near-me, /ar/saydaliya-munawaba, /en/tylenol-in-turkey)
+  // keep SSR title/desc and self-only hreflang instead of expanding to the 15-language cluster
+  if (isHighIntent || isTylenolPage) {
+    const selfCode = lang === "zh" ? "zh-Hans" : lang;
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => {
+      if (el.getAttribute("hreflang") !== selfCode) el.remove();
+    });
+    let selfEl = document.querySelector(
+      `link[rel="alternate"][hreflang="${selfCode}"]`
+    ) as HTMLLinkElement | null;
+    if (!selfEl) {
+      selfEl = document.createElement("link");
+      selfEl.rel = "alternate";
+      selfEl.hreflang = selfCode;
+      document.head.appendChild(selfEl);
     }
-    if (targetPath) {
-      let linkEl = document.querySelector(
-        `link[rel="alternate"][hreflang="${hreflangCode}"]`
-      ) as HTMLLinkElement | null;
-      if (!linkEl) {
-        linkEl = document.createElement("link");
-        linkEl.rel = "alternate";
-        linkEl.hreflang = hreflangCode;
-        document.head.appendChild(linkEl);
+    selfEl.href = canonicalUrl;
+    return;
+  }
+
+  if (isLangHome || parsed) {
+    const title = dict.seoTitleTemplate(areaText);
+    const desc = dict.seoDescTemplate(areaText);
+    document.title = title;
+    setMeta('meta[name="title"]', title);
+    setMeta('meta[name="description"]', desc);
+    setMeta('meta[property="og:url"]', canonicalUrl);
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', desc);
+    setMeta('meta[property="og:locale"]', langMeta.locale);
+    setMeta('meta[name="twitter:title"]', title);
+    setMeta('meta[name="twitter:description"]', desc);
+  }
+
+  // Sync reciprocal hreflang cluster aligned with SSR & sitemap
+  const desired = new Map<string, string>();
+  const hasMultilingualAreaCluster =
+    parsed &&
+    (Boolean(parsed.landmark) ||
+      (parsed.district
+        ? TOURIST_DISTRICTS.some(
+            (d) => d.citySlug === parsed.city.slug && d.districtSlug === parsed.district!.slug
+          )
+        : Boolean(TOURIST_CITY_NAMES[parsed.city.slug])));
+
+  if (parsed && !hasMultilingualAreaCluster) {
+    if (lang === "tr") {
+      desired.set("tr", canonicalUrl);
+      desired.set("tr-TR", canonicalUrl);
+      desired.set("x-default", canonicalUrl);
+    }
+  } else {
+    for (const target of ALL_SEO_LANGS) {
+      const hreflangCode = target === "zh" ? "zh-Hans" : target;
+      let targetPath: string | null = null;
+      if (isLangHome) {
+        targetPath = LANG_HOME_PATHS[target];
+      } else if (isGuideCluster) {
+        targetPath = TOURIST_GUIDE_PATHS[target];
+      } else if (parsed) {
+        targetPath = parsed.landmark
+          ? buildLandmarkPath(target, parsed.landmark.slug)
+          : buildLocalizedAreaPath(target, parsed.city.slug, parsed.district?.slug);
       }
-      linkEl.href = `${cleanOrigin}${targetPath}`;
+      if (targetPath) {
+        desired.set(hreflangCode, `${cleanOrigin}${targetPath}`);
+      }
+    }
+    const trUrl = desired.get("tr");
+    const enUrl = desired.get("en");
+    if (trUrl) {
+      desired.set("tr-TR", trUrl);
+      desired.set("x-default", isGuideCluster ? enUrl || trUrl : trUrl);
     }
   }
+
+  document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => {
+    const code = el.getAttribute("hreflang") || "";
+    if (!desired.has(code)) el.remove();
+  });
+
+  desired.forEach((href, hreflangCode) => {
+    let linkEl = document.querySelector(
+      `link[rel="alternate"][hreflang="${hreflangCode}"]`
+    ) as HTMLLinkElement | null;
+    if (!linkEl) {
+      linkEl = document.createElement("link");
+      linkEl.rel = "alternate";
+      linkEl.hreflang = hreflangCode;
+      document.head.appendChild(linkEl);
+    }
+    linkEl.href = href;
+  });
 }
 
 interface LanguageContextValue {
@@ -1819,7 +1884,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
     updateMultilingualSEOMeta(newLang);
-    syncGoogleTranslateEngine(newLang);
   };
 
   useEffect(() => {
@@ -1837,9 +1901,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     updateMultilingualSEOMeta(lang);
-    if (lang !== "tr") {
-      syncGoogleTranslateEngine(lang);
-    }
   }, [lang]);
 
   return (

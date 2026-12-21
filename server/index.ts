@@ -22,13 +22,18 @@ import { TURKEY_DISTRICTS, toTurkishSlug } from "../shared/turkeyDistricts.js";
 import {
   ALL_SEO_LANGS,
   FOREIGN_SEO_LANGS,
-  HIGH_INTENT_HOME_PATHS,
   TOURIST_DISTRICTS,
   TOURIST_GUIDE_PATHS,
   TOURIST_LANDMARKS,
   buildLandmarkPath,
   buildLocalizedAreaPath,
 } from "../shared/internationalSeo.js";
+import {
+  CANONICAL_HIGH_INTENT_HOME_PATHS,
+  getIstanbulDateIso,
+  normalizeTurkishPhone,
+  resolveCanonicalRedirect,
+} from "../shared/turkeyTime.js";
 import {
   getAdminAuthStatus,
   verifyAdminPassword,
@@ -107,6 +112,23 @@ async function startServer() {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     next();
+  });
+
+  // Single-hop 301 canonical host / HTTPS / trailing-slash / case / alias redirect
+  app.use((req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const qIdx = req.originalUrl.indexOf("?");
+    const search = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const target = resolveCanonicalRedirect({
+      pathname: req.path,
+      search,
+      host: req.get("host") || "",
+      proto: String(req.headers["x-forwarded-proto"] || req.protocol || "https"),
+    });
+    if (target) {
+      return res.redirect(301, target);
+    }
+    return next();
   });
 
   // Admin Bearer Auth Middleware (server-verified HMAC-SHA256 tokens)
@@ -307,14 +329,8 @@ async function startServer() {
       ];
       const urls = [
         ...ALL_SEO_LANGS.map((l) => `${SITE_ORIGIN}${l === "tr" ? "/" : `/${l}`}`),
-        ...Object.keys(HIGH_INTENT_HOME_PATHS).map((p) => `${SITE_ORIGIN}${p}`),
+        ...CANONICAL_HIGH_INTENT_HOME_PATHS.map((p) => `${SITE_ORIGIN}${p}`),
         `${SITE_ORIGIN}/en/tylenol-in-turkey`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-istanbul`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-turquie`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-antalya`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-izmir`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-bursa`,
-        `${SITE_ORIGIN}/fr/pharmacie-de-garde-bodrum`,
         ...ALL_SEO_LANGS.map((l) => `${SITE_ORIGIN}${TOURIST_GUIDE_PATHS[l]}`),
         `${SITE_ORIGIN}/en-yakin-hastane`,
         `${SITE_ORIGIN}/blog`,
@@ -439,14 +455,17 @@ async function startServer() {
     const addrStr = String(item.address || item.adres || "").trim();
     const dutyHours = formatDutyHoursFromIso(item.dutyStart, item.dutyEnd);
 
+    const normPhone = normalizeTurkishPhone(item.phone || item.telefon);
+    const normPhone2 = normalizeTurkishPhone(item.phone2);
+
     return {
       id: String(item.id || item.slug || `ea-${toTurkishSlug(cityName)}-${i}`),
       name: displayName,
       address: addrStr,
       landmark: item.landmark || item.adres_tarifi || null,
       addressDescription: item.addressDescription || null,
-      phone: item.phone || item.telefon || "",
-      phone2: item.phone2 || null,
+      phone: normPhone.isValid ? normPhone.formatted : "",
+      phone2: normPhone2.isValid ? normPhone2.formatted : null,
       location: {
         latitude: hasExactLocation ? lat : null,
         longitude: hasExactLocation ? lng : null,
@@ -463,7 +482,7 @@ async function startServer() {
         slug: toTurkishSlug(distName),
       },
       duty: {
-        date: fallbackDate || new Date().toISOString().split("T")[0],
+        date: fallbackDate || getIstanbulDateIso(),
         isVerified: true,
       },
       dutyHours,
@@ -545,7 +564,7 @@ async function startServer() {
             days: [
               {
                 day: "Bugün",
-                date: eaData.date || new Date().toISOString().split("T")[0],
+                date: eaData.date || getIstanbulDateIso(),
                 count: mapped.length,
                 pharmacies: mapped,
               },
@@ -719,7 +738,7 @@ async function startServer() {
               days: [
                 {
                   day: "Bugün",
-                  date: eaData.date || new Date().toISOString().split("T")[0],
+                  date: eaData.date || getIstanbulDateIso(),
                   count: mapped.length,
                   pharmacies: mapped,
                 },
@@ -760,7 +779,7 @@ async function startServer() {
         return res.json({
           success: true,
           data: {
-            date: eaData.date || new Date().toISOString().split("T")[0],
+            date: eaData.date || getIstanbulDateIso(),
             pharmacies: mapped,
           },
           wasCacheHit: eaData.wasCacheHit || false,
@@ -791,7 +810,7 @@ async function startServer() {
     res.json({
       success: true,
       data: {
-        date: new Date().toISOString().split("T")[0],
+        date: getIstanbulDateIso(),
         pharmacies: [],
       },
       source: "Resmi Kayıt Bekleniyor",
@@ -837,7 +856,7 @@ async function startServer() {
 
       const collected: any[] = [];
       const seenKeys = new Set<string>();
-      let reportDate = new Date().toISOString().split("T")[0];
+      let reportDate = getIstanbulDateIso();
 
       const pushNormalized = (p: any, fallbackCitySlug: string) => {
         const key = toTurkishSlug(`${p.name || ""}-${p.phone || ""}-${p.address || ""}`);
@@ -1586,86 +1605,13 @@ async function startServer() {
       }
       throw new Error(`AFAD HTTP ${response.status}`);
     } catch (err: any) {
-      console.warn(
-        "AFAD API fetch error, returning structured fallback earthquake feed:",
-        err.message
-      );
-      const now = new Date();
-      const fallbackData = [
-        {
-          eventID: "78201",
-          location: "Marmara Denizi - [04.2 km] Silivri (İstanbul)",
-          latitude: "40.8920",
-          longitude: "28.1250",
-          depth: "7.1",
-          type: "MW",
-          magnitude: "4.1",
-          date: new Date(now.getTime() - 15 * 60000).toISOString(),
-          province: "İstanbul",
-          district: "Silivri",
-        },
-        {
-          eventID: "78199",
-          location: "Ege Denizi - [12.5 km] Datça (Muğla)",
-          latitude: "36.6800",
-          longitude: "27.4200",
-          depth: "11.4",
-          type: "MW",
-          magnitude: "3.6",
-          date: new Date(now.getTime() - 45 * 60000).toISOString(),
-          province: "Muğla",
-          district: "Datça",
-        },
-        {
-          eventID: "78194",
-          location: "Göksun (Kahramanmaraş)",
-          latitude: "38.0200",
-          longitude: "36.4800",
-          depth: "6.8",
-          type: "ML",
-          magnitude: "3.2",
-          date: new Date(now.getTime() - 2 * 3600000).toISOString(),
-          province: "Kahramanmaraş",
-          district: "Göksun",
-        },
-        {
-          eventID: "78188",
-          location: "Doğanşehir (Malatya)",
-          latitude: "38.0900",
-          longitude: "37.8800",
-          depth: "8.2",
-          type: "MW",
-          magnitude: "3.8",
-          date: new Date(now.getTime() - 4 * 3600000).toISOString(),
-          province: "Malatya",
-          district: "Doğanşehir",
-        },
-        {
-          eventID: "78170",
-          location: "Soma (Manisa)",
-          latitude: "39.1800",
-          longitude: "27.6100",
-          depth: "10.0",
-          type: "ML",
-          magnitude: "2.9",
-          date: new Date(now.getTime() - 8 * 3600000).toISOString(),
-          province: "Manisa",
-          district: "Soma",
-        },
-        {
-          eventID: "78150",
-          location: "Marmara Denizi - Gemlik Körfezi (Bursa)",
-          latitude: "40.4200",
-          longitude: "29.1100",
-          depth: "5.4",
-          type: "MW",
-          magnitude: "3.4",
-          date: new Date(now.getTime() - 14 * 3600000).toISOString(),
-          province: "Bursa",
-          district: "Gemlik",
-        },
-      ];
-      return res.json({ success: true, source: "AFAD Yedek Veri Havuzu", data: fallbackData });
+      console.warn("AFAD API fetch error (returning empty without synthetic events):", err?.message || err);
+      return res.json({
+        success: true,
+        unavailable: true,
+        source: "AFAD Canlı API Geçici Olarak Yanıt Vermiyor",
+        data: [],
+      });
     }
   });
 

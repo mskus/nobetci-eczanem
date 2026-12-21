@@ -95,28 +95,42 @@ export default function About() {
             </div>
           </div>
 
-          <footer className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600">
-              <Mail size={16} className="text-red-600 shrink-0" />
-              <span>Editoryal ve teknik iletişim: </span>
-              <a
-                href="mailto:destek@nobetcieczane.life"
-                className="font-bold text-slate-900 underline"
-              >
-                destek@nobetcieczane.life
-              </a>
+          <footer className="pt-6 border-t border-slate-200 space-y-4">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed space-y-1">
+              <p>
+                <strong className="text-slate-900">Editoryal Sorumluluk ve Doğrulama:</strong> Nöbetçi
+                Eczanem Editoryal &amp; Teknik Ekibi · Son editoryal gözden geçirme:{" "}
+                <strong className="text-slate-900">18 Aralık 2026</strong>.
+              </p>
+              <p>
+                Nöbetçi eczane listeleri yalnızca resmi Bölge Eczacı Odaları ve e-Devlet / TİTCK
+                kaynaklarından çekilir; rehber içerikleri 6197 sayılı Kanun, TEB ve SGK SUT mevzuat
+                metinleri referans alınarak hazırlanır ve tıbbi tavsiye niteliği taşımaz.
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
-              <Link href="/veri-kaynaklari" className="text-slate-700 hover:text-red-700 underline">
-                Veri Kaynakları
-              </Link>
-              <Link
-                href="/iletisim"
-                className="inline-flex items-center gap-1 text-red-700 hover:underline"
-              >
-                <span>Bize Ulaşın</span>
-                <ArrowRight size={13} />
-              </Link>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600">
+                <Mail size={16} className="text-red-600 shrink-0" />
+                <span>Editoryal ve veri hatası bildirimi: </span>
+                <a
+                  href="mailto:destek@nobetcieczane.life"
+                  className="font-bold text-slate-900 underline"
+                >
+                  destek@nobetcieczane.life
+                </a>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
+                <Link href="/veri-kaynaklari" className="text-slate-700 hover:text-red-700 underline">
+                  Veri Kaynakları
+                </Link>
+                <Link
+                  href="/iletisim"
+                  className="inline-flex items-center gap-1 text-red-700 hover:underline"
+                >
+                  <span>Hatalı Bilgi Bildir / İletişim</span>
+                  <ArrowRight size={13} />
+                </Link>
+              </div>
             </div>
           </footer>
         </article>

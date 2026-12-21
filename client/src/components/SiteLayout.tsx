@@ -74,12 +74,9 @@ export function ProminentLanguageBar({ compact = false }: { compact?: boolean })
         title={`${item.nativeName} (${item.label})`}
         aria-label={`${item.nativeName} (${item.label})`}
       >
-        <img
-          src={item.flagUrl}
-          alt={`${item.label} flag`}
-          className="w-5 h-3.5 sm:w-5.5 sm:h-4 rounded-[3px] object-cover shadow-2xs border border-black/15 shrink-0"
-          loading="eager"
-        />
+        <span className="text-sm sm:text-base leading-none shrink-0" aria-hidden="true">
+          {item.flag}
+        </span>
         <span className="font-black text-xs tracking-wide">{item.shortLabel}</span>
       </button>
     );
@@ -431,8 +428,8 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
             <div className="md:col-span-2 space-y-2.5">
               <Brand />
               <p className="text-xs text-gray-400 max-w-md leading-relaxed">
-                Türkiye&apos;nin 81 il ve 973 ilçesinde güncel nöbetçi eczaneler, 7/24 acil hastaneler,
-                TİTCK ilaç rehberi ve çok dilli sağlık bilgilendirme portalı.
+                Türkiye&apos;nin 81 il ve 973 ilçesinde güncel nöbetçi eczaneler, acil servisler ve
+                hastaneler, TİTCK ilaç rehberi ve çok dilli sağlık bilgilendirme portalı.
               </p>
               <p className="text-[11px] text-gray-500 max-w-md leading-relaxed">
                 Editoryal &amp; teknik iletişim:{" "}

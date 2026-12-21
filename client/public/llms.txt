@@ -4,21 +4,21 @@
 
 ## Desteklenen Diller / Dedicated Multilingual Hubs (15 Tourist Languages)
 - [Türkçe Ana Sayfa](https://nobetcieczane.life/): 81 il ve 973 ilçede canlı nöbetçi eczaneler.
-- [English — 24/7 Pharmacy on Duty Turkey](https://nobetcieczane.life/en): Live map of open night pharmacies in Istanbul, Antalya, Alanya, Bodrum, Izmir, Ankara & all 81 provinces.
-- [Deutsch — 24h Notdienst-Apotheke Türkei](https://nobetcieczane.life/de): Offene 24h Notdienst-Apotheken in Antalya, Alanya, Side, Kemer, Bodrum, Istanbul & Izmir.
-- [Русский — Дежурные аптеки Турции 24/7](https://nobetcieczane.life/ru): Круглосуточные дежурные аптеки в Анталье, Аланье, Кемере, Сиде, Стамбуле, Бодруме и всей Турции.
-- [العربية — صيدلية مناوبة في تركيا 24 ساعة](https://nobetcieczane.life/ar): أقرب صيدلية مناوبة مفتوحة الآن من موقعي في إسطنبول، أنطاليا، أورفا، بورصة، طرابزون، صبنجة ويلوا.
-- [Français — Pharmacie de Garde Turquie 24h/24](https://nobetcieczane.life/fr): Pharmacies de garde ouvertes à Istanbul, Antalya, Bodrum, Izmir, Cappadoce & Bursa.
-- [فارسی — داروخانه شبانه‌روزی ترکیه](https://nobetcieczane.life/fa): نزدیک‌ترین داروخانه شبانه‌روزی در استانبول، آنتالیا، آلانیا، ازمیر، ترابزون و وان.
-- [Nederlands — Dienstapotheek Turkije 24/7](https://nobetcieczane.life/nl): Open 24-uurs dienstapotheken in Antalya, Alanya, Side, Lara, Kemer, Bodrum & Istanbul.
-- [Polski — Apteka Dyżurna Turcja 24/7](https://nobetcieczane.life/pl): Całodobowe apteki dyżurne w Antalyi, Alanyi, Side, Kemer, Bodrum i Stambule.
-- [Українська — Чергова аптека в Туреччині 24/7](https://nobetcieczane.life/uk): Цілодобові чергові аптеки в Анталії, Аланії, Кемері, Сіде, Стамбулі та Бодрумі.
-- [Română — Farmacie de Gardă Turcia Non-Stop](https://nobetcieczane.life/ro): Farmacii non-stop în Antalya, Alanya, Belek, Side, Kemer, Istanbul & Kusadasi.
-- [Italiano — Farmacia di Turno Turchia 24h](https://nobetcieczane.life/it): Farmacie di turno aperte 24 ore a Istanbul, Antalya, Bodrum, Smirne & Cappadocia.
-- [Español — Farmacia de Guardia Turquía 24h](https://nobetcieczane.life/es): Farmacias de guardia abiertas 24 horas en Estambul, Capadocia, Antalya & Bodrum.
-- [中文 — 土耳其24小时值班药店查询](https://nobetcieczane.life/zh): 伊斯坦布尔、卡帕多奇亚、安塔利亚、费特希耶24小时营业值班药房与药品对照。
-- [ქართული — მორიგე აფთიაქი თურქეთში 24/7](https://nobetcieczane.life/ka): 24-საათიანი მორიგე აფთიაქები ტრაპიზონში, სტამბოლში, ანტალიასა და რიზეში.
-- [English — Pharmacy Near Me & 24 Hour Pharmacy](https://nobetcieczane.life/en/pharmacy-near-me): Instant GPS finder for the nearest 24-hour pharmacy on duty in Turkey.
+- [English — Pharmacy on Duty Turkey](https://nobetcieczane.life/en): Live map of open night & weekend duty pharmacies in Istanbul, Antalya, Alanya, Bodrum, Izmir, Ankara & all 81 provinces.
+- [Deutsch — Notdienst-Apotheke Türkei](https://nobetcieczane.life/de): Geöffnete Notdienst-Apotheken in Antalya, Alanya, Side, Kemer, Bodrum, Istanbul & Izmir.
+- [Русский — Дежурные аптеки Турции](https://nobetcieczane.life/ru): Дежурные ночные аптеки в Анталье, Аланье, Кемере, Сиде, Стамбуле, Бодруме и всей Турции.
+- [العربية — صيدلية مناوبة في تركيا](https://nobetcieczane.life/ar): أقرب صيدلية مناوبة مفتوحة الآن من موقعي في إسطنبول، أنطاليا، أورفا، بورصة، طرابزون، صبنجة ويلوا.
+- [Français — Pharmacie de Garde Turquie](https://nobetcieczane.life/fr): Pharmacies de garde ouvertes à Istanbul, Antalya, Bodrum, Izmir, Cappadoce & Bursa.
+- [فارسی — داروخانه شبانه‌روزی ترکیه](https://nobetcieczane.life/fa): نزدیک‌ترین داروخانه کشیک و شبانه‌روزی در استانبول، آنتالیا، آلانیا، ازمیر، ترابزون و وان.
+- [Nederlands — Dienstapotheek Turkije](https://nobetcieczane.life/nl): Open dienstapotheken in Antalya, Alanya, Side, Lara, Kemer, Bodrum & Istanbul.
+- [Polski — Apteka Dyżurna Turcja](https://nobetcieczane.life/pl): Apteki dyżurne w Antalyi, Alanyi, Side, Kemer, Bodrum i Stambule.
+- [Українська — Чергова аптека в Туреччині](https://nobetcieczane.life/uk): Чергові аптеки в Анталії, Аланії, Кемері, Сіде, Стамбулі та Бодрумі.
+- [Română — Farmacie de Gardă Turcia](https://nobetcieczane.life/ro): Farmacii de gardă în Antalya, Alanya, Belek, Side, Kemer, Istanbul & Kusadasi.
+- [Italiano — Farmacia di Turno Turchia](https://nobetcieczane.life/it): Farmacie di turno aperte a Istanbul, Antalya, Bodrum, Smirne & Cappadocia.
+- [Español — Farmacia de Guardia Turquía](https://nobetcieczane.life/es): Farmacias de guardia abiertas en Estambul, Capadocia, Antalya & Bodrum.
+- [中文 — 土耳其值班药店查询](https://nobetcieczane.life/zh): 伊斯坦布尔、卡帕多奇亚、安塔利亚、费特希耶夜间值班药房与药品对照。
+- [ქართული — მორიგე აფთიაქი თურქეთში](https://nobetcieczane.life/ka): მორიგე აფთიაქები ტრაპიზონში, სტამბოლში, ანტალიასა და რიზეში.
+- [English — Pharmacy Near Me](https://nobetcieczane.life/en/pharmacy-near-me): Instant GPS finder for the nearest pharmacy on duty in Turkey.
 - [English — Tylenol in Turkey Equivalent](https://nobetcieczane.life/en/tylenol-in-turkey): Exact Turkish pharmacy brands for Tylenol (Parol 500mg / Minoset).
 - [العربية — أقرب صيدلية مناوبة من موقعي الآن](https://nobetcieczane.life/ar/aqrab-saydaliya-munawaba): تحديد الموقع التلقائي لأقرب صيدلية مناوبة مفتوحة الآن في تركيا.
 
@@ -46,7 +46,7 @@
 - [Кемер Дежурная аптека (RU)](https://nobetcieczane.life/ru/antalya/kemer-dezhurnaya-apteka)
 - [صيدلية مناوبة إسطنبول (AR)](https://nobetcieczane.life/ar/istanbul-saydaliya-munawaba)
 - [الصيدليات المناوبة في أورفا اليوم (AR)](https://nobetcieczane.life/ar/sanliurfa-saydaliya-munawaba)
-- [Pharmacie de Garde Istanbul (FR)](https://nobetcieczane.life/fr/pharmacie-de-garde-istanbul)
+- [Pharmacie de Garde Istanbul (FR)](https://nobetcieczane.life/fr/istanbul-pharmacie-de-garde)
 - [داروخانه شبانه‌روزی استانبول (FA)](https://nobetcieczane.life/fa/istanbul-darookhaneh-shabaneh-roozi)
 - [Trabzon მომრიგე აფთიაქი (KA)](https://nobetcieczane.life/ka/trabzon-morige-aftiaqi)
 - [En Yakın 7/24 Acil Hastane ve ASM](https://nobetcieczane.life/en-yakin-hastane)

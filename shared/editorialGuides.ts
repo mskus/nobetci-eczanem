@@ -20,7 +20,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "nobetci-eczane-sistemi-6197",
     category: "Mevzuat ve Nöbet Sistemi",
     readMinutes: 4,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "Türkiye'de Nöbetçi Eczane Sistemi Nasıl İşler? Saatler, Devir ve Yasal Haklarınız",
     summary:
       "6197 sayılı Eczacılar ve Eczaneler Hakkında Kanun kapsamında nöbet çizelgelerinin nasıl belirlendiği, 19:00–09:00 mesai döngüsü ve nöbetçi eczanede ek ücret alınıp alınamayacağı hakkında temel bilgiler.",
@@ -40,7 +40,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "sgk-katilim-payi-ve-esdeger-ilac",
     category: "İlaç Fiyatları ve SGK",
     readMinutes: 5,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "SGK İlaç Katkı Payı, Muayene Ücreti ve Eşdeğer İlaç Farkı Nasıl Hesaplanır?",
     summary:
       "Emekli ve çalışan hastalar için %10 ile %20 ilaç katılım payı oranları, muayene ücreti tahsilatı, e-Reçete geçerlilik süresi ve muadil ilaç fiyat farklarının pratik açıklaması.",
@@ -60,7 +60,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "renkli-recete-ve-antibiyotik-kurallari",
     category: "Güvenli İlaç Kullanımı",
     readMinutes: 4,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "Beyaz, Kırmızı, Yeşil, Mor ve Turuncu Reçete Nedir? Antibiyotik Neden Reçetesiz Verilmez?",
     summary:
       "Türkiye İlaç ve Tıbbi Cihaz Kurumu (TİTCK) Renkli Reçete Sistemi kuralları, reçetesiz satılamayan ilaç grupları ve akılcı antibiyotik kullanımının önemi.",
@@ -79,7 +79,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "gece-acil-eczane-mi-112-mi",
     category: "Acil Tıp Bilgilendirmesi",
     readMinutes: 4,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "Gece Acil Sağlık Durumunda Nöbetçi Eczaneye mi Yoksa 112 Acil Servise mi Başvurulmalı?",
     summary:
       "Hafif semptomlar ile acil tıbbi müdahale gerektiren belirtiler arasındaki kritik farklar; 112 Acil, 114 Zehir Danışma ve ALO 184 hatlarının doğru kullanımı.",
@@ -98,7 +98,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "evde-ilk-yardim-ve-ilac-saklama",
     category: "Koruyucu Sağlık",
     readMinutes: 4,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "Evde Bulunması Gereken İlk Yardım Çantası ve Soğuk Zincir İlaç Saklama Kuralları",
     summary:
       "Ev ve seyahat eczane çantasında yer alması gereken temel malzemeler, son kullanma tarihi kontrolü ve insülin/aşı gibi 2–8°C ilaçların doğru muhafazası.",
@@ -117,7 +117,7 @@ export const HEALTH_EDITORIAL_GUIDES: EditorialArticle[] = [
     id: "turkiye-turist-eczane-rehberi",
     category: "Ziyaretçi Rehberi",
     readMinutes: 3,
-    updatedAt: "2026 Güncel",
+    updatedAt: "2026-12-18 (Editoryal İnceleme)",
     title: "Yabancı Ziyaretçiler ve Turistler İçin Türkiye'de Eczane (Eczane / Nöbetçi Eczane) Kullanımı",
     summary:
       "Türkiye'yi ziyaret eden turistlerin 'E' tabelalı eczanelerde ilaç muadili bulması, reçete kuralları ve pasaport ile işlem detayları.",

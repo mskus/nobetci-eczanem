@@ -42,6 +42,7 @@ export default function EarthquakeTracker() {
   const [events, setEvents] = useState<AFADEarthquakeEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [source, setSource] = useState("AFAD Canlı API");
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [minMag, setMinMag] = useState<number>(0);
   const [sortBy, setSortBy] = useState<"date" | "mag" | "dist">("date");
   const [timeRange, setTimeRange] = useState<"24h" | "7d" | "30d">("24h");
@@ -81,11 +82,14 @@ export default function EarthquakeTracker() {
 
       if (json.success && Array.isArray(json.data)) {
         setEvents(json.data);
+        setServiceUnavailable(Boolean(json.unavailable));
         if (json.source) setSource(json.source);
       } else {
+        setServiceUnavailable(true);
         toast.error("Deprem verileri alınamadı.");
       }
     } catch (e) {
+      setServiceUnavailable(true);
       toast.error("AFAD servisine erişilemedi.");
     } finally {
       setLoading(false);
@@ -153,7 +157,7 @@ export default function EarthquakeTracker() {
       id: ev.eventID || String(i),
       name: `${ev.magnitude} M - ${ev.location}`,
       address: `Derinlik: ${ev.depth} km · Tür: ${ev.type} · Tarih: ${new Date(ev.date).toLocaleDateString("tr-TR")} ${new Date(ev.date).toLocaleTimeString("tr-TR")}`,
-      phone: ev.eventID,
+      phone: "",
       location: {
         latitude: parseFloat(ev.latitude),
         longitude: parseFloat(ev.longitude),
@@ -341,6 +345,25 @@ export default function EarthquakeTracker() {
             <div className="py-16 text-center space-y-3 bg-white rounded-2xl border border-slate-200">
               <Loader2 className="w-8 h-8 animate-spin text-red-600 mx-auto" />
               <p className="text-sm font-bold text-slate-600">AFAD Deprem Verileri Yükleniyor...</p>
+            </div>
+          ) : serviceUnavailable && processedEvents.length === 0 ? (
+            <div className="py-12 text-center bg-amber-50 rounded-2xl border border-amber-200 p-6 space-y-2.5">
+              <AlertTriangle className="w-10 h-10 text-amber-600 mx-auto" />
+              <p className="text-base font-bold text-slate-900">
+                AFAD Canlı Deprem Servisine Şu Anda Ulaşılamıyor
+              </p>
+              <p className="text-xs text-slate-700 max-w-lg mx-auto">
+                Yanıltıcı veya eski sarsıntı kaydı göstermemek için yapay yedek liste sunulmamaktadır. Resmî son depremler için doğrudan{" "}
+                <a
+                  href="https://deprem.afad.gov.tr/last-earthquakes.html"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="underline font-bold text-amber-900"
+                >
+                  deprem.afad.gov.tr
+                </a>{" "}
+                sayfasını kontrol edebilirsiniz.
+              </p>
             </div>
           ) : processedEvents.length === 0 ? (
             <div className="py-12 text-center bg-white rounded-2xl border border-slate-200 p-6 space-y-2">

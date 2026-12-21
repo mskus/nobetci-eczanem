@@ -1,6 +1,7 @@
 import { getCache, setCache } from "./cacheService.js";
 import { recordExternalRequest, recordCacheHit, loadQuotaState } from "./quotaService.js";
 import { toTurkishSlug } from "../../shared/turkeyDistricts.js";
+import { getIstanbulDateIso } from "../../shared/turkeyTime.js";
 
 const BASE_URL = "https://eczaneapi.com/api/v1";
 
@@ -89,7 +90,7 @@ function normalizeDays(data: any): DayDutyGroup[] {
     return [
       {
         day: "Bugün",
-        date: data.date || new Date().toISOString().split("T")[0],
+        date: data.date || getIstanbulDateIso(),
         count: Array.isArray(data.pharmacies) ? data.pharmacies.length : (data.count || 0),
         pharmacies: Array.isArray(data.pharmacies) ? data.pharmacies : [],
       },
@@ -223,8 +224,8 @@ export async function getOnDutyPharmacies(params: {
     };
   });
 
-  // Find active day (default to "Bugün" or today's date or first day)
-  const todayStr = new Date().toISOString().split("T")[0];
+  // Find active day (default to "Bugün" or today's Turkey date or first day)
+  const todayStr = getIstanbulDateIso();
   let selectedDay = filteredDays.find((d) => d.day === "Bugün" || d.date === todayStr) || filteredDays[0];
 
   if (params.date) {

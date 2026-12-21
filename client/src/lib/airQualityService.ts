@@ -120,6 +120,6 @@ export function getCityAirQuality(cityName: string): CityAirQuality {
     healthAdvice,
     asthmaRisk,
     allergyRisk,
-    lastUpdated: "Bugün 15:30 (Canlı İstasyon)",
+    lastUpdated: "Referans Tahmini (Canlı Ölçüm Değildir)",
   };
 }

@@ -56,12 +56,12 @@ export default function HealthPortalTools() {
 
   useEffect(() => {
     const titles: Record<TabKey, string> = {
-      "sgk-hesaplayici": "SGK İlaç Katkı Payı & Muayene Ücreti Hesaplama | Nöbetçi Eczanem",
-      "hava-polen": "81 İl Anlık Hava Kalitesi (AQI) ve Polen İndeksi | Nöbetçi Eczanem",
-      "titck-bildirim": "TİTCK İlaç Geri Çekme ve Piyasadan Toplatma Kararları | Nöbetçi Eczanem",
-      "etkilesim": "İlaç - Besin ve Alkol Etkileşim Kontrol Motoru | Nöbetçi Eczanem",
+      "sgk-hesaplayici": "SGK İlaç Katkı Payı & Muayene Ücreti Hesaplama (Tahmini) | Nöbetçi Eczanem",
+      "hava-polen": "81 İl Hava Kalitesi (AQI) ve Polen Referans Rehberi | Nöbetçi Eczanem",
+      "titck-bildirim": "TİTCK İlaç Geri Çekme ve Piyasadan Toplatma Arşivi | Nöbetçi Eczanem",
+      "etkilesim": "İlaç - Besin ve Alkol Etkileşim Kontrol Rehberi | Nöbetçi Eczanem",
       "kan-bagisi": "Kızılay Kan Bağış Noktaları ve Kan Grubu Uyumluluk Rehberi | Nöbetçi Eczanem",
-      "ilk-yardim": "7/24 Acil İlk Yardım ve Zehirlenme Müdahale Rehberi | Nöbetçi Eczanem",
+      "ilk-yardim": "Acil İlk Yardım ve Zehirlenme Müdahale Rehberi | Nöbetçi Eczanem",
     };
     document.title = titles[activeTab] || "Sağlık Portalı & Hesaplama Araçları | Nöbetçi Eczanem";
   }, [activeTab]);
@@ -232,7 +232,7 @@ export default function HealthPortalTools() {
                 }`}
               >
                 <HeartPulse className="w-4 h-4 text-rose-400 shrink-0" />
-                <span className="leading-tight">2. 7/24 Acil İlk Yardım</span>
+                <span className="leading-tight">2. Acil İlk Yardım Rehberi</span>
               </button>
 
               <button
@@ -309,7 +309,16 @@ export default function HealthPortalTools() {
                       SGK Reçete & Eşdeğer İlaç Farkı Hesaplama
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      2024–2026 SGK Sağlık Uygulama Tebliği (SUT) ve MEDULA resmi kurallarıyla tam uyumlu
+                      2024 SUT referans tutarlarıyla tahmini hesaplama — kesin tutar eczane MEDULA sisteminde belirlenir (
+                      <a
+                        href="https://www.sgk.gov.tr"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline font-semibold text-emerald-700"
+                      >
+                        sgk.gov.tr
+                      </a>
+                      ).
                     </p>
                   </div>
                 </div>
@@ -521,8 +530,19 @@ export default function HealthPortalTools() {
                   <Wind className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white">Şehir Seçimi & Hava Kalitesi Raporu</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Astım, Alerjik Rinit ve KOAH hastaları için canlı çevresel risk göstergesi</p>
+                  <h3 className="font-bold text-slate-900 dark:text-white">Şehir Seçimi &amp; Hava Kalitesi Referans Rehberi</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Astım, Alerjik Rinit ve KOAH hastaları için il bazlı referans tahmini (canlı ölçüm değildir) — anlık istasyon verisi için{" "}
+                    <a
+                      href="https://www.havaizleme.gov.tr"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline font-semibold text-cyan-700"
+                    >
+                      havaizleme.gov.tr
+                    </a>{" "}
+                    adresini kontrol edin.
+                  </p>
                 </div>
               </div>
 
@@ -689,10 +709,19 @@ export default function HealthPortalTools() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                    TİTCK & TEB Resmi İlaç Geri Çekme ve Güvenlik Bültenleri
+                    TİTCK İlaç Geri Çekme ve Güvenlik Arşivi (2023–2024 Örnek Kayıtları)
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Sağlık Bakanlığı 1. ve 2. sınıf geri çekme kararları, karekodsuz sahte ilaç uyarıları ve parti takibi
+                    Bu liste 2023–2024 dönemine ait referans arşiv kayıtlarıdır. Güncel ve anlık geri çekme duyuruları için{" "}
+                    <a
+                      href="https://www.titck.gov.tr/duyuru"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline font-semibold text-amber-700"
+                    >
+                      resmi TİTCK Duyurular sayfasını
+                    </a>{" "}
+                    takip ediniz.
                   </p>
                 </div>
 
@@ -988,9 +1017,20 @@ export default function HealthPortalTools() {
 
             {/* Major Kızılay Blood Centers */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-                Türkiye Kızılay Bölge Kan Merkezleri & Canlı Bağış Noktaları
-              </h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Başlıca Türk Kızılay Bölge Kan Merkezleri (Referans Rehberi)
+                </h3>
+                <a
+                  href="https://www.kanver.org"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold text-red-700 hover:underline inline-flex items-center gap-1"
+                >
+                  <span>Güncel Mobil Noktalar (kanver.org)</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {MAJOR_KIZILAY_CENTERS.map((c) => (

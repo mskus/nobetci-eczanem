@@ -336,6 +336,25 @@ export default function Blog() {
               </p>
             </div>
           </div>
+
+          <div className="mt-4 p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] sm:text-xs text-amber-950 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span>
+              <strong>Bilgilendirme:</strong> Listelenen PSF fiyatları ve SGK katılım payları referans
+              amaçlıdır; kesin perakende satış fiyatı{" "}
+              <a
+                href="https://www.titck.gov.tr"
+                target="_blank"
+                rel="noreferrer"
+                className="underline font-semibold"
+              >
+                TİTCK güncel tarife listesi
+              </a>{" "}
+              ve eczanedeki SGK MEDULA provizyonuna göre değişebilir.
+            </span>
+            <span className="shrink-0 font-bold text-amber-900">
+              Editoryal İnceleme: 2026-12-18
+            </span>
+          </div>
         </div>
       </section>
 
@@ -875,9 +894,15 @@ export default function Blog() {
           </div>
         </section>
 
-        <p className="text-xs text-slate-500 text-center">
-          Bilgilendirme amaçlıdır; ilaç kullanımından önce hekiminize veya eczacınıza danışın.
-        </p>
+        <div className="text-xs text-slate-500 text-center space-y-1">
+          <p>
+            Editoryal inceleme: Nöbetçi Eczanem Editoryal Ekibi · Son gözden geçirme: 2026-12-18 ·
+            Kaynaklar: 6197 Sayılı Kanun, TEB, TİTCK İTS ve SGK SUT.
+          </p>
+          <p>
+            Bilgilendirme amaçlıdır; ilaç kullanımından önce hekiminize veya eczacınıza danışın.
+          </p>
+        </div>
       </div>
     </main>
   );

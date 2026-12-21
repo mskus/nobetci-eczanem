@@ -920,9 +920,13 @@ export default function TouristMedicineGuide() {
               </div>
             ))}
           </div>
-          <p className="mt-5 text-[11px] text-slate-500 border-t border-slate-100 pt-3">
-            {copy.disclaimer}
-          </p>
+          <div className="mt-5 text-[11px] text-slate-500 border-t border-slate-100 pt-3 space-y-1">
+            <p>{copy.disclaimer}</p>
+            <p className="text-slate-600 font-medium">
+              Editorial Review: Nöbetçi Eczanem Health Editorial Team · Last reviewed: 2026-12-18 ·
+              References: Turkish Pharmacists&apos; Association (TEB) &amp; TİTCK.
+            </p>
+          </div>
         </section>
 
         <section className="mt-8 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-5">
