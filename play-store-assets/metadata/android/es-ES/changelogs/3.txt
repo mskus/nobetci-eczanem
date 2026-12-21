@@ -1,0 +1,1 @@
+v1.2.0: Soporte para 15 idiomas, mapa optimizado, sincronización en vivo y gestión de privacidad Google UMP.

@@ -1,0 +1,1 @@
+v1.2.0 : Support de 15 langues, carte optimisée, synchronisation en direct et gestion du consentement Google UMP.

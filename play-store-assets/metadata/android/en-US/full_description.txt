@@ -1,0 +1,11 @@
+Find open 24/7 on-duty pharmacies (Nöbetçi Eczane) across all 81 provinces and 973 districts of Turkey in seconds!
+
+KEY FEATURES:
+• Live 81-City Pharmacy Directory: Up-to-date addresses, phone numbers, and duty hours across Istanbul, Antalya, Ankara, Izmir, Bodrum, and all of Turkey.
+• Nearest Pharmacy via GPS: Automatically sort open pharmacies by distance, view on the live map, and launch instant turn-by-turn directions.
+• 24/7 Emergency Hospitals: Locate the nearest emergency rooms and health centers with 1-tap 112 dialing.
+• Tourist Medicine Equivalents (15 Languages): Search 8,000+ medicines and find Turkish equivalents of international brands.
+• Privacy-First: No account required, foreground-only GPS, zero background tracking.
+
+DISCLAIMER:
+Nöbetçi Eczanem is an independent health information app and is NOT affiliated with the Turkish Ministry of Health or any government agency. Information is for general reference only and does not replace medical advice. In emergencies, dial 112.
