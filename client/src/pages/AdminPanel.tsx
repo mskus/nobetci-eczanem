@@ -273,7 +273,14 @@ export default function AdminPanel() {
   const loadAuthStatus = useCallback(async () => {
     setStatusLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/auth/status`, { cache: "no-store" });
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch(`${API_BASE_URL}/api/admin/auth/status`, {
+        cache: "no-store",
+        headers,
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success) {
@@ -291,7 +298,7 @@ export default function AdminPanel() {
     } finally {
       setStatusLoading(false);
     }
-  }, []);
+  }, [authToken]);
 
   useEffect(() => {
     loadAuthStatus();

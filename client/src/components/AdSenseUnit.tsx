@@ -9,6 +9,8 @@ declare global {
   }
 }
 
+export type AdUnitStatus = "idle" | "filled" | "unfilled";
+
 interface AdSenseUnitProps {
   publisherId: string;
   slotId: string;
@@ -21,16 +23,18 @@ interface AdSenseUnitProps {
   eager?: boolean;
   showLabel?: boolean;
   label?: string;
+  onStatusChange?: (status: AdUnitStatus) => void;
 }
 
 /**
  * Production-grade Google AdSense unit:
  * - Automatically disabled inside native Android/iOS apps (which use Google AdMob SDK)
  * - Skips excluded admin/error/legal routes automatically
- * - Waits until near viewport (IntersectionObserver) unless eager=true (better LCP & Active View RPM)
+ * - Validates strict 8-12 digit slot IDs (rejects invalid/Auto-Ads script fragments)
  * - Verifies real container width (> 100px) before pushing (eliminates availableWidth=0 TagErrors)
- * - Auto-collapses cleanly when Google marks data-ad-status="unfilled" (zero empty boxes)
- * - Cleanly keys per SPA route transition so navigation never reuses filled <ins> nodes
+ * - Auto-collapses cleanly when Google marks data-ad-status="unfilled" OR fails to render within 4.5s
+ *   (zero empty gray boxes while AdSense approval is pending or on preview/adblocked sessions)
+ * - Reveals the "Reklam" label only once an ad is actually filled
  */
 export function AdSenseUnit({
   publisherId,
@@ -44,6 +48,7 @@ export function AdSenseUnit({
   eager = false,
   showLabel = true,
   label = "Reklam",
+  onStatusChange,
 }: AdSenseUnitProps) {
   const [location] = useLocation();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -52,12 +57,21 @@ export function AdSenseUnit({
   const native = isNativeApp();
 
   const [inView, setInView] = useState<boolean>(eager);
-  const [adStatus, setAdStatus] = useState<"idle" | "filled" | "unfilled">("idle");
+  const [adStatus, setAdStatus] = useState<AdUnitStatus>("idle");
 
   const cleanPub = normalizeClientPublisherId(publisherId);
   const cleanSlot = extractAdSlotId(slotId);
   const excluded = native || isAdExcludedPath(location);
   const unitKey = `${location}:${cleanPub}:${cleanSlot}:${format}:${layout || ""}`;
+
+  // Notify parent container when status changes so outer card chrome collapses cleanly
+  useEffect(() => {
+    if (excluded || !cleanPub || !cleanSlot) {
+      onStatusChange?.("unfilled");
+      return;
+    }
+    onStatusChange?.(adStatus);
+  }, [adStatus, excluded, cleanPub, cleanSlot, onStatusChange]);
 
   // Reset state on route/unit change
   useEffect(() => {
@@ -92,26 +106,60 @@ export function AdSenseUnit({
     return () => observer.disconnect();
   }, [eager, inView, excluded, cleanPub, cleanSlot, unitKey]);
 
-  // Observe Google's data-ad-status attribute to collapse unfilled slots smoothly
+  // Observe Google's data-ad-status attribute + rendered iframe height, with unfilled fallback timeout
   useEffect(() => {
-    if (excluded) return;
+    if (excluded || !cleanPub || !cleanSlot) return;
     const ins = insRef.current;
-    if (!ins || typeof MutationObserver === "undefined") return;
+    if (!ins) return;
 
-    const syncStatus = () => {
+    const evaluateFill = () => {
       const status = ins.getAttribute("data-ad-status");
       if (status === "unfilled") {
         setAdStatus("unfilled");
-      } else if (status === "filled") {
-        setAdStatus("filled");
+        return "unfilled";
       }
+      if (status === "filled") {
+        setAdStatus("filled");
+        return "filled";
+      }
+      const iframe = ins.querySelector("iframe");
+      if (iframe && iframe.getBoundingClientRect().height > 10) {
+        setAdStatus("filled");
+        return "filled";
+      }
+      return "idle";
     };
 
-    syncStatus();
-    const mo = new MutationObserver(syncStatus);
-    mo.observe(ins, { attributes: true, attributeFilter: ["data-ad-status"] });
-    return () => mo.disconnect();
-  }, [unitKey, excluded]);
+    evaluateFill();
+
+    let mo: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined") {
+      mo = new MutationObserver(() => {
+        evaluateFill();
+      });
+      mo.observe(ins, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        attributeFilter: ["data-ad-status", "style"],
+      });
+    }
+
+    // If AdSense does not fill within 4.5s after entering viewport (unapproved site, adblocker, no fill), collapse cleanly
+    let fallbackTimer: number | null = null;
+    if (inView) {
+      fallbackTimer = window.setTimeout(() => {
+        if (evaluateFill() === "idle") {
+          setAdStatus("unfilled");
+        }
+      }, 4500);
+    }
+
+    return () => {
+      mo?.disconnect();
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+    };
+  }, [unitKey, excluded, cleanPub, cleanSlot, inView]);
 
   // Safely push to adsbygoogle once visible AND container has a real measurable width
   useEffect(() => {
@@ -172,7 +220,7 @@ export function AdSenseUnit({
 
   const insStyle: React.CSSProperties = width
     ? { display: "inline-block", width: `${width}px`, height: `${minHeight}px` }
-    : { display: "block", width: "100%", minHeight: `${minHeight}px` };
+    : { display: "block", width: "100%", minHeight: adStatus === "filled" ? `${minHeight}px` : "1px" };
 
   return (
     <div
@@ -180,14 +228,14 @@ export function AdSenseUnit({
       className={`ad-slot-shell w-full overflow-hidden text-center ${className}`}
       data-ad-wrapper-status={adStatus}
     >
-      {showLabel && (
+      {showLabel && adStatus === "filled" && (
         <span className="block text-[9px] font-semibold uppercase tracking-widest text-slate-400 leading-none mb-1 select-none">
           {label}
         </span>
       )}
       <div
         className="w-full flex items-center justify-center overflow-hidden"
-        style={{ minHeight: `${minHeight}px` }}
+        style={adStatus === "filled" ? { minHeight: `${minHeight}px` } : undefined}
       >
         <ins
           ref={insRef}

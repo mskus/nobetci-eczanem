@@ -1,6 +1,8 @@
 {
   "name": "nobetci-eczanem",
   "version": "1.0.0",
+  "description": "Türkiye 81 il ve 973 ilçede bugün açık nöbetçi eczaneler, canlı GPS harita, ilaç arama ve 15 dilde eczane rehberi — https://nobetcieczane.life/",
+  "homepage": "https://nobetcieczane.life/",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -10,7 +12,7 @@
     "start": "node dist/server.cjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "check": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --root .",
     "lint": "tsc --noEmit",
     "format": "prettier --write .",
     "android:sync": "VITE_API_BASE_URL=https://nobetcieczane.life npm run build:pages && npx cap sync android",

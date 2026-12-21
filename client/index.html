@@ -11,12 +11,14 @@
     <meta name="apple-mobile-web-app-title" content="Eczanem" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://nobetcieczane.life/sitemap.xml" />
 
     <!-- Primary SEO Meta Tags (Server-Side Dynamic Per Route) -->
-    <title>Nöbetçi Eczane – Türkiye 81 İl Bugün Açık Eczaneler | Nöbetçi Eczanem</title>
-    <meta name="title" content="Nöbetçi Eczane – Türkiye 81 İl Bugün Açık Eczaneler | Nöbetçi Eczanem" />
-    <meta name="description" content="Türkiye genelinde il ve ilçe bazında bugün açık nöbetçi eczane listeleri, resmi nöbet devir saatleri, telefon numaraları ve harita yol tarifi." />
-    <meta name="author" content="Nöbetçi Eczanem Türkiye Sağlık Portalı" />
+    <title>Nöbetçi Eczane – Bugün Açık Eczaneler | Nöbetçi Eczanem</title>
+    <meta name="title" content="Nöbetçi Eczane – Bugün Açık Eczaneler | Nöbetçi Eczanem" />
+    <meta name="description" content="Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi." />
+    <meta name="author" content="Nöbetçi Eczanem" />
+    <meta name="application-name" content="Nöbetçi Eczanem" />
 
     <!-- Search Engine Crawler Directives (Googlebot, YandexBot, Bingbot) -->
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
@@ -55,16 +57,16 @@
     <!-- SSR_HREFLANG_END -->
     <link rel="icon" type="image/svg+xml" href="/og-nobetci-eczanem.svg" />
 
-    <!-- Open Graph / Facebook / WhatsApp / Telegram -->
+    <!-- Open Graph / Facebook / WhatsApp / Telegram / Yandex -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://nobetcieczane.life/" />
-    <meta property="og:title" content="Nöbetçi Eczane – Türkiye 81 İl Bugün Açık Eczaneler | Nöbetçi Eczanem" />
-    <meta property="og:description" content="Türkiye genelinde il ve ilçe bazında bugün açık nöbetçi eczane listeleri, resmi nöbet devir saatleri, telefon numaraları ve harita yol tarifi." />
+    <meta property="og:title" content="Nöbetçi Eczane – Bugün Açık Eczaneler | Nöbetçi Eczanem" />
+    <meta property="og:description" content="Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi." />
     <meta property="og:image" content="https://nobetcieczane.life/og-nobetci-eczanem.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Nöbetçi Eczanem - 81 İl Nöbetçi Eczane, En Yakın Hastane ve Sağlık Rehberi" />
+    <meta property="og:image:alt" content="Nöbetçi Eczanem – Türkiye 81 İl Bugün Açık Nöbetçi Eczane Haritası ve Rehberi" />
     <meta property="og:locale" content="tr_TR" />
     <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:locale:alternate" content="de_DE" />
@@ -84,8 +86,9 @@
 
     <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Nöbetçi Eczane – Türkiye 81 İl Bugün Açık Eczaneler | Nöbetçi Eczanem" />
-    <meta name="twitter:description" content="Türkiye genelinde il ve ilçe bazında bugün açık nöbetçi eczane listeleri, resmi nöbet devir saatleri, telefon numaraları ve harita yol tarifi." />
+    <meta name="twitter:url" content="https://nobetcieczane.life/" />
+    <meta name="twitter:title" content="Nöbetçi Eczane – Bugün Açık Eczaneler | Nöbetçi Eczanem" />
+    <meta name="twitter:description" content="Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi." />
     <meta name="twitter:image" content="https://nobetcieczane.life/og-nobetci-eczanem.jpg" />
 
     <!-- Performance, Font & Map Tile Preconnect Optimization -->
@@ -109,15 +112,40 @@
           "@id": "https://nobetcieczane.life/#website",
           "url": "https://nobetcieczane.life/",
           "name": "Nöbetçi Eczanem",
-          "description": "Türkiye genelinde il ve ilçe bazında güncel nöbetçi eczane listeleri, resmi nöbet devir saatleri ve harita rehberi.",
-          "inLanguage": "tr-TR"
+          "alternateName": ["Nöbetçi Eczane", "nobetcieczane.life"],
+          "description": "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi.",
+          "inLanguage": "tr-TR",
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": {
+              "@type": "EntryPoint",
+              "urlTemplate": "https://nobetcieczane.life/{search_term_string}-nobetci-eczane"
+            },
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://nobetcieczane.life/#webapp",
+          "name": "Nöbetçi Eczanem",
+          "url": "https://nobetcieczane.life/",
+          "applicationCategory": "HealthApplication",
+          "operatingSystem": "Web, Android, iOS",
+          "inLanguage": ["tr", "en", "de", "ru", "ar", "fr", "fa", "nl", "pl", "uk", "ro", "it", "es", "zh-Hans", "ka"],
+          "description": "81 il ve 973 ilçede anlık açık nöbetçi eczaneler, GPS yakınlık haritası, ilaç arama ve 15 dilde eczane rehberi.",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "TRY"
+          }
         },
         {
           "@type": "MedicalOrganization",
           "@id": "https://nobetcieczane.life/#organization",
-          "name": "Nöbetçi Eczanem Türkiye Sağlık Rehberi",
+          "name": "Nöbetçi Eczanem",
           "url": "https://nobetcieczane.life/",
           "logo": "https://nobetcieczane.life/og-nobetci-eczanem.jpg",
+          "email": "destek@nobetcieczane.life",
           "areaServed": {
             "@type": "Country",
             "name": "Turkey"
@@ -182,7 +210,15 @@
               "name": "En yakın nöbetçi eczaneyi nasıl bulabilirim?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Nöbetçi Eczanem üzerinden il ve ilçe seçerek veya GPS konum paylaşımını açarak size en yakın açık nöbetçi eczaneleri haritada görebilir, adres tarifi ve yol tarifi alabilirsiniz."
+                "text": "nobetcieczane.life üzerinden il ve ilçe seçerek veya GPS konum paylaşımını açarak size en yakın açık nöbetçi eczaneleri haritada görebilir, ilaç arayabilir, tek tıkla telefon edip yol tarifi alabilirsiniz."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Nöbetçi eczanede ilaç fiyat farkı veya gece ücreti alınır mı?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Hayır. TİTCK ve Sağlık Bakanlığı mevzuatına göre tüm eczanelerde ilaç fiyatları sabittir; nöbet saatlerinde ek gece tarifesi veya nöbet farkı alınmaz ve SGK e-reçeteleri geçerlidir."
               }
             }
           ]

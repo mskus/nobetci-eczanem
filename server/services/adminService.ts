@@ -417,12 +417,16 @@ export function normalizeAdSlotId(raw?: string): string {
   const str = String(raw || "").trim();
   if (!str) return "";
   // Support pasting full Google AdSense <ins ... data-ad-slot="1234567890"> snippets
-  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{6,20})["']?/i);
-  if (attrMatch) return attrMatch[1].slice(0, 20);
-  // Strip any ca-pub-XXXX fragment before extracting pure slot digits
-  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "");
+  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{8,12})["']?/i);
+  if (attrMatch) return attrMatch[1];
+  // Reject Auto Ads <script> tags or URLs pasted without a data-ad-slot attribute
+  if (/<script|adsbygoogle\.js|pagead2|https?:\/\//i.test(str)) {
+    return "";
+  }
+  // Strip any ca-pub-XXXX fragment; real Google AdSense unit slot IDs are 8-12 digits
+  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "").trim();
   const digits = withoutPub.replace(/\D/g, "");
-  return digits.slice(0, 20);
+  return /^\d{8,12}$/.test(digits) ? digits : "";
 }
 
 function getEnvAdSenseDefaults(): AdSenseConfig {
@@ -569,10 +573,14 @@ export function buildAdsTxtContent(cfg?: AdSenseConfig): string {
     lines.push(`google.com, ${barePub}, DIRECT, f08c47fec0942fa0`);
   }
 
+  // Only include valid IAB ads.txt records (domain, pub-id, DIRECT|RESELLER[, cert-id]) or # comments;
+  // ignore any pasted <script> / HTML tags so Google AdSense /ads.txt validation never breaks.
+  const validAdsTxtRecord =
+    /^(?:#.*|[a-z0-9.-]+\.[a-z]{2,}\s*,\s*[a-z0-9._-]+\s*,\s*(?:DIRECT|RESELLER)(?:\s*,\s*[a-z0-9]+)?)$/i;
   const customLines = String(config.adsTxtCustom || "")
     .split(/\r?\n/)
-    .map((l) => l.replace(/[<>]/g, "").trim())
-    .filter((l) => l.length > 0 && l.length <= 240);
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && l.length <= 240 && !/[<>]/.test(l) && validAdsTxtRecord.test(l));
 
   for (const line of customLines) {
     if (!lines.some((existing) => existing.toLowerCase() === line.toLowerCase())) {

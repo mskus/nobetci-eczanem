@@ -1,7 +1,18 @@
+User-agent: Mediapartners-Google
+Allow: /
+
 User-agent: *
 Allow: /
-Disallow: /yonetim-kapisi-2026
-Disallow: /admin
 Disallow: /api/
+Disallow: /admin
+Disallow: /yonetim
+
+User-agent: Yandex
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /yonetim
+Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&fbclid&gclid&yclid&ymclid /
+Host: https://nobetcieczane.life
 
 Sitemap: https://nobetcieczane.life/sitemap.xml

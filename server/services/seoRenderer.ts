@@ -1100,7 +1100,7 @@ export async function renderSeoHtml(params: {
     const homeCopy: Record<SeoLang, { title: string; desc: string; h1: string }> = {
       tr: {
         title: "Nöbetçi Eczane – Bugün Açık Eczaneler | Nöbetçi Eczanem",
-        desc: "Türkiye'nin 81 il ve 973 ilçesinde bugünkü resmi nöbetçi eczane listesi. Harita konumu, adres tarifi, telefon numaraları ve 19:00–09:00 nöbet saatleri.",
+        desc: "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi.",
         h1: "Nöbetçi Eczane – Türkiye 81 İl ve 973 İlçe Güncel Liste",
       },
       en: {
@@ -1114,8 +1114,8 @@ export async function renderSeoHtml(params: {
         h1: "Notdienst-Apotheken in der Türkei (Nöbetçi Eczane) – Aktuelle Karte",
       },
       ru: {
-        title: "Дежурная аптека в Турции (Nöbetçi Eczane) – Карта сегодня",
-        desc: "Найдите открытую дежурную аптеку (Nöbetçi Eczane) в Анталье, Аланье, Кемере, Стамбуле, Бодруме, Сиде и 81 провинции Турции (19:00–09:00 и вск 24 часа).",
+        title: "Дежурная аптека в Турции сегодня (Nöbetçi Eczane) – Карта",
+        desc: "Открытые ночные дежурные аптеки (Nöbetçi Eczane) в Анталье, Аланье, Кемере, Сиде, Стамбуле и Бодруме. GPS-карта, часы 19:00–09:00 и аналоги лекарств.",
         h1: "Дежурные аптеки в Турции сегодня (Nöbetçi Eczane)",
       },
       ar: {
@@ -1246,8 +1246,71 @@ export async function renderSeoHtml(params: {
           ]
         : [];
 
-    const homeGraph: unknown[] = [];
-    if (homeFaqs.length > 0) {
+    const homeGraph: unknown[] = [
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_ORIGIN}/#website`,
+        url: `${SITE_ORIGIN}/`,
+        name: "Nöbetçi Eczanem",
+        alternateName: ["Nöbetçi Eczane", "nobetcieczane.life"],
+        description: meta.desc,
+        inLanguage: LANG_BCP47[lang],
+        potentialAction: {
+          "@type": "SearchAction",
+          target: {
+            "@type": "EntryPoint",
+            urlTemplate: `${SITE_ORIGIN}/{search_term_string}-nobetci-eczane`,
+          },
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@type": "WebApplication",
+        "@id": `${SITE_ORIGIN}/#webapp`,
+        name: "Nöbetçi Eczanem",
+        url: canonicalUrl,
+        applicationCategory: "HealthApplication",
+        operatingSystem: "Web, Android, iOS",
+        inLanguage: LANG_BCP47[lang],
+        description: meta.desc,
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "TRY",
+        },
+      },
+    ];
+    if (lang === "tr") {
+      homeGraph.push({
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: "Nöbetçi eczaneler saat kaça kadar açık?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "Türkiye'de nöbetçi eczaneler akşam mesai bitiminden (19:00) başlayarak ertesi sabah saat 09:00'a kadar kesintisiz açık kalır. Pazar ve resmi tatil günlerinde nöbet değişimi 09:00'da yapılır ve 24 saat hizmet verilir.",
+            },
+          },
+          {
+            "@type": "Question",
+            name: "En yakın nöbetçi eczaneyi nasıl bulabilirim?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "nobetcieczane.life üzerinden il ve ilçe seçerek veya GPS konum paylaşımını açarak size en yakın açık nöbetçi eczaneleri haritada görebilir, ilaç arayabilir, tek tıkla telefon edip yol tarifi alabilirsiniz.",
+            },
+          },
+          {
+            "@type": "Question",
+            name: "Nöbetçi eczanede ilaç fiyat farkı veya gece ücreti alınır mı?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "Hayır. TİTCK ve Sağlık Bakanlığı mevzuatına göre tüm eczanelerde ilaç fiyatları sabittir; nöbet saatlerinde ek gece tarifesi veya nöbet farkı alınmaz ve SGK e-reçeteleri geçerlidir.",
+            },
+          },
+        ],
+      });
+    } else if (homeFaqs.length > 0) {
       homeGraph.push({
         "@type": "FAQPage",
         mainEntity: homeFaqs.map((f) => ({

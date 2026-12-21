@@ -96,10 +96,14 @@ export function normalizeClientPublisherId(raw?: string): string {
 export function extractAdSlotId(raw?: string): string {
   const str = String(raw || "").trim();
   if (!str) return "";
-  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{6,20})["']?/i);
-  if (attrMatch) return attrMatch[1].slice(0, 20);
-  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "");
-  return withoutPub.replace(/\D/g, "").slice(0, 20);
+  const attrMatch = str.match(/data-ad-slot\s*=\s*["']?(\d{8,12})["']?/i);
+  if (attrMatch) return attrMatch[1];
+  if (/<script|adsbygoogle\.js|pagead2|https?:\/\//i.test(str)) {
+    return "";
+  }
+  const withoutPub = str.replace(/(?:ca-)?pub-\d{10,20}/gi, "").trim();
+  const digits = withoutPub.replace(/\D/g, "");
+  return /^\d{8,12}$/.test(digits) ? digits : "";
 }
 
 function sanitizeSlot(slot?: { enabled?: boolean; slotId?: string }): { enabled: boolean; slotId: string } {

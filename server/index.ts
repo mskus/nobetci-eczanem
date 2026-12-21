@@ -111,6 +111,7 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
     next();
   });
 
@@ -275,14 +276,14 @@ async function startServer() {
         "Allow: /",
         "Disallow: /api/",
         "Disallow: /admin",
-        "Disallow: /yonetim-kapisi-2026",
+        "Disallow: /yonetim",
         "",
         "User-agent: Yandex",
         "Allow: /",
         "Disallow: /api/",
         "Disallow: /admin",
-        "Disallow: /yonetim-kapisi-2026",
-        "Clean-param: utm_source&utm_medium&utm_campaign&fbclid&gclid /",
+        "Disallow: /yonetim",
+        "Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&fbclid&gclid&yclid&ymclid /",
         `Host: ${SITE_ORIGIN}`,
         "",
         `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
@@ -1665,9 +1666,18 @@ async function startServer() {
 
   // --- Admin, İletişim, AdSense, Mobil Dağıtım & Kullanıcı İstatistikleri Endpoints ---
 
-  // 13a. Admin Auth Status (indicates whether first-run setup is needed; never leaks secrets)
-  app.get("/api/admin/auth/status", (_req, res) => {
-    res.json({ success: true, ...getAdminAuthStatus() });
+  // 13a. Admin Auth Status (unauthenticated callers only see setup state; sensitive metadata requires Bearer auth)
+  app.get("/api/admin/auth/status", (req, res) => {
+    const status = getAdminAuthStatus();
+    const isAuthed = Boolean(verifyAdminSessionToken(extractBearerToken(req)));
+    if (!isAuthed) {
+      return res.json({
+        success: true,
+        configured: status.configured,
+        mode: status.mode,
+      });
+    }
+    return res.json({ success: true, ...status });
   });
 
   // 13b. One-Time First-Run Admin Password Setup (locks immediately once configured)

@@ -1,6 +1,6 @@
 {
   "name": "Nöbetçi Eczanem · En Yakın Nöbetçi Eczane Bul | 81 İl Canlı Nöbet Listesi",
-  "description": "Türkiye genelinde 81 il ve ilçede şu anda açık olan güncel nöbetçi eczaneler. Konumunuza en yakın nöbetçi eczaneyi bulun, yol tarifi alın ve tek tıkla arayın.",
+  "description": "Türkiye'nin 81 il ve 973 ilçesinde bugün açık nöbetçi eczaneler. Konuma göre en yakın açık eczane haritası, ilaç arama, tek tıkla telefon ve yol tarifi.",
   "requestFramePermissions": [
     "geolocation"
   ],
