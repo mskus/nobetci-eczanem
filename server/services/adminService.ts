@@ -1058,7 +1058,123 @@ export function getAnalyticsReport(): AnalyticsSummary {
   };
 }
 
-// --- 6. Startup Hydration from Firebase Firestore Public REST API ---
+export function getFirebasePublicConfig(): {
+  projectId: string;
+  firestoreDatabaseId: string;
+  apiKey: string;
+  allowedAdminEmail: string;
+} | null {
+  try {
+    const cfgPath = path.resolve(process.cwd(), "firebase-applet-config.json");
+    if (!fs.existsSync(cfgPath)) return null;
+    const fbCfg = JSON.parse(fs.readFileSync(cfgPath, "utf-8")) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+      apiKey?: string;
+    };
+    const projectId = String(fbCfg.projectId || "").trim();
+    const firestoreDatabaseId = String(fbCfg.firestoreDatabaseId || "(default)").trim();
+    const apiKey = String(fbCfg.apiKey || "").trim();
+    if (!projectId || !apiKey) return null;
+    const allowedAdminEmail = (process.env.ADMIN_EMAIL || "msafakkus@gmail.com").trim().toLowerCase();
+    return { projectId, firestoreDatabaseId, apiKey, allowedAdminEmail };
+  } catch {
+    return null;
+  }
+}
+
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function fetchGoogleSecureTokenCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedGoogleCerts && now < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const url =
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    throw new Error(`Google certs fetch failed (${res.status})`);
+  }
+  const cacheControl = String(res.headers.get("cache-control") || "");
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 3600 * 1000;
+  const certs = (await res.json()) as Record<string, string>;
+  cachedGoogleCerts = { certs, expiresAt: now + maxAgeMs };
+  return certs;
+}
+
+/**
+ * Cryptographically verifies a Firebase Auth ID Token using Google's public X.509 certificates.
+ * Requires zero IAM permissions or service accounts and restricts admin access to the verified admin email.
+ */
+export async function verifyFirebaseGoogleIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string } | null> {
+  if (!idToken || typeof idToken !== "string") return null;
+  const parts = idToken.trim().split(".");
+  if (parts.length !== 3) return null;
+
+  const fbCfg = getFirebasePublicConfig();
+  if (!fbCfg) return null;
+
+  try {
+    const [headerB64, payloadB64, sigB64] = parts;
+    const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8")) as {
+      alg?: string;
+      kid?: string;
+    };
+    if (header.alg !== "RS256" || !header.kid || typeof header.kid !== "string") {
+      return null;
+    }
+
+    let certs = await fetchGoogleSecureTokenCerts(false);
+    let certPem = certs[header.kid];
+    if (!certPem) {
+      certs = await fetchGoogleSecureTokenCerts(true);
+      certPem = certs[header.kid];
+    }
+    if (!certPem) return null;
+
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const signatureValid = verifier.verify(certPem, Buffer.from(sigB64, "base64url"));
+    if (!signatureValid) return null;
+
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      exp?: number;
+      iat?: number;
+      auth_time?: number;
+    };
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expectedIss = `https://securetoken.google.com/${fbCfg.projectId}`;
+    if (payload.aud !== fbCfg.projectId) return null;
+    if (payload.iss !== expectedIss) return null;
+    if (!payload.sub || typeof payload.sub !== "string" || payload.sub.length > 128) return null;
+    if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
+    if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
+    if (typeof payload.auth_time === "number" && payload.auth_time > nowSec + 300) return null;
+    if (payload.email_verified !== true) return null;
+
+    const email = String(payload.email || "").trim().toLowerCase();
+    if (!email || email !== fbCfg.allowedAdminEmail) return null;
+
+    return { uid: payload.sub, email };
+  } catch {
+    return null;
+  }
+}
+
 function decodeFirestoreValue(val: any): any {
   if (!val || typeof val !== "object") return undefined;
   if ("stringValue" in val) return String(val.stringValue);
@@ -1090,61 +1206,82 @@ function decodeFirestoreFields(fields: Record<string, any> | undefined): Record<
   return out;
 }
 
+let firestoreHydratedOnce = false;
+let firestoreHydrateInFlight: Promise<void> | null = null;
+
+function hasAdSenseConfiguredFields(cfg?: Partial<AdSenseConfig> | null): boolean {
+  if (!cfg) return false;
+  const hasSlot = Object.values(cfg.slots || {}).some((s) => Boolean(s?.slotId));
+  return Boolean(
+    cfg.publisherId || cfg.headerScripts || cfg.adsTxtCustom || cfg.adsenseEnabled || hasSlot
+  );
+}
+
+export async function ensureFirestoreHydrated(): Promise<void> {
+  if (firestoreHydratedOnce) return;
+  if (!firestoreHydrateInFlight) {
+    firestoreHydrateInFlight = hydrateRuntimeConfigsFromFirestoreRest().finally(() => {
+      firestoreHydrateInFlight = null;
+    });
+  }
+  await firestoreHydrateInFlight;
+}
+
 export async function hydrateRuntimeConfigsFromFirestoreRest(): Promise<void> {
   try {
-    const cfgPath = path.resolve(process.cwd(), "firebase-applet-config.json");
-    if (!fs.existsSync(cfgPath)) return;
-    const fbCfg = JSON.parse(fs.readFileSync(cfgPath, "utf-8")) as {
-      projectId?: string;
-      firestoreDatabaseId?: string;
-      apiKey?: string;
-    };
-    const projectId = String(fbCfg.projectId || "").trim();
-    const databaseId = String(fbCfg.firestoreDatabaseId || "(default)").trim();
-    const apiKey = String(fbCfg.apiKey || "").trim();
-    if (!projectId || !apiKey) return;
+    const fbCfg = getFirebasePublicConfig();
+    if (!fbCfg) return;
 
     const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents`;
+      fbCfg.projectId
+    )}/databases/${encodeURIComponent(fbCfg.firestoreDatabaseId)}/documents`;
 
     const fetchDoc = async (docPath: string) => {
-      const res = await fetch(`${baseDocUrl}/${docPath}?key=${encodeURIComponent(apiKey)}`, {
+      const res = await fetch(`${baseDocUrl}/${docPath}?key=${encodeURIComponent(fbCfg.apiKey)}`, {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(4500),
       });
-      if (!res.ok) return null;
+      if (res.status === 404) return { ok: true, data: null };
+      if (!res.ok) return { ok: false, data: null };
       const json = (await res.json()) as { fields?: Record<string, any> };
-      return json?.fields ? decodeFirestoreFields(json.fields) : null;
+      return { ok: true, data: json?.fields ? decodeFirestoreFields(json.fields) : null };
     };
 
-    const [adsData, mobileData, linksRes] = await Promise.all([
-      fetchDoc("site_settings/adsense_config").catch(() => null),
-      fetchDoc("site_settings/mobile_app_config").catch(() => null),
-      fetch(`${baseDocUrl}/mobile_links?pageSize=50&key=${encodeURIComponent(apiKey)}`, {
+    const [adsResult, mobileResult, linksRes] = await Promise.all([
+      fetchDoc("site_settings/adsense_config").catch(() => ({ ok: false, data: null })),
+      fetchDoc("site_settings/mobile_app_config").catch(() => ({ ok: false, data: null })),
+      fetch(`${baseDocUrl}/mobile_links?pageSize=50&key=${encodeURIComponent(fbCfg.apiKey)}`, {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(4500),
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+        .then(async (r) => (r.ok ? { ok: true, json: await r.json() } : { ok: false, json: null }))
+        .catch(() => ({ ok: false, json: null })),
     ]);
 
+    if (adsResult.ok && mobileResult.ok) {
+      firestoreHydratedOnce = true;
+    }
+
+    const adsData = adsResult.data;
     if (adsData && adsData.settingType === "adsense") {
       const currentAds = getAdSenseConfig();
-      if (!currentAds.publisherId && !currentAds.headerScripts) {
+      if (!hasAdSenseConfiguredFields(currentAds) && hasAdSenseConfiguredFields(adsData as Partial<AdSenseConfig>)) {
         saveAdSenseConfig(adsData as Partial<AdSenseConfig>);
       }
     }
 
+    const mobileData = mobileResult.data;
     if (mobileData && mobileData.settingType === "mobile_app") {
       const currentMobile = getMobileAppConfig();
-      const hasLocalUrls = Boolean(
+      const hasLocalMobile = Boolean(
         currentMobile.androidPlayUrl ||
           currentMobile.iosAppStoreUrl ||
           currentMobile.directApkUrl ||
+          currentMobile.releaseNotes ||
+          currentMobile.showDownloadBanner ||
           currentMobile.links.length
       );
-      if (!hasLocalUrls) {
+      if (!hasLocalMobile) {
         saveMobileAppConfig({
           appName: mobileData.appName,
           latestVersion: mobileData.latestVersion,
@@ -1157,10 +1294,10 @@ export async function hydrateRuntimeConfigsFromFirestoreRest(): Promise<void> {
       }
     }
 
-    if (linksRes && Array.isArray((linksRes as any).documents)) {
+    if (linksRes.ok && linksRes.json && Array.isArray((linksRes.json as any).documents)) {
       const currentMobile = getMobileAppConfig();
       if (currentMobile.links.length === 0) {
-        const hydratedLinks: MobileAppLink[] = (linksRes as any).documents
+        const hydratedLinks: MobileAppLink[] = (linksRes.json as any).documents
           .map((d: any) => decodeFirestoreFields(d.fields))
           .filter((l: any) => l.id && l.title && isSafeHttpUrl(l.url))
           .map((l: any) => ({

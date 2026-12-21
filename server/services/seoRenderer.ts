@@ -30,7 +30,7 @@ import {
 } from "../../shared/turkeyTime.js";
 import { getOfficialChamberPharmacies } from "./officialChambersApi.js";
 import { getEczaneAdresiDutyPharmacies } from "./eczaneAdresiApi.js";
-import { buildAdSenseSsrHeadMarkup } from "./adminService.js";
+import { buildAdSenseSsrHeadMarkup, ensureFirestoreHydrated } from "./adminService.js";
 import {
   HEALTH_EDITORIAL_GUIDES,
   PHARMACY_FAQ_ITEMS,
@@ -1062,6 +1062,7 @@ export async function renderSeoHtml(params: {
   queryLang?: string;
   citiesData: CityRecord[];
 }): Promise<{ html: string; statusCode: number }> {
+  await ensureFirestoreHydrated().catch(() => {});
   const { rawHtml, citiesData } = params;
   const cleanPath = params.pathname.replace(/\/+$/, "") || "/";
 

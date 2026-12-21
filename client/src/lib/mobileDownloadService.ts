@@ -181,7 +181,7 @@ export async function deleteMobileFileMetaFromFirestore(id: string): Promise<voi
   }
 }
 
-async function fetchPublicMobileFromFirestore(): Promise<Partial<PublicMobileDownloads> | null> {
+export async function fetchPublicMobileFromFirestore(): Promise<Partial<PublicMobileDownloads> | null> {
   try {
     const [cfgSnap, linksSnap] = await Promise.all([
       getDoc(doc(db, "site_settings", "mobile_app_config")).catch(() => null),

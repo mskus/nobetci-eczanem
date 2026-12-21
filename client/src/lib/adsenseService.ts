@@ -217,6 +217,14 @@ export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
   }
 }
 
+export function hasConfiguredAdSense(cfg?: Partial<AdSenseConfigClient> | null): boolean {
+  if (!cfg) return false;
+  const hasSlot = Object.values(cfg.slots || {}).some((s) => Boolean(s?.slotId));
+  return Boolean(
+    cfg.publisherId || cfg.headerScripts || cfg.adsTxtCustom || cfg.adsenseEnabled || hasSlot
+  );
+}
+
 export function useAdSense() {
   const [config, setConfig] = useState<AdSenseConfigClient>(cachedConfig);
 
@@ -234,7 +242,7 @@ export function useAdSense() {
       applyAdSenseScripts(normalized);
     };
 
-    // Hydrate from server API, and fall back / merge from Firestore persistent doc
+    // Hydrate from server API and Firestore persistent doc without letting empty defaults overwrite saved data
     Promise.allSettled([
       fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null)),
@@ -246,12 +254,17 @@ export function useAdSense() {
           : null;
       const fsData = fsRes.status === "fulfilled" && fsRes.value ? fsRes.value : null;
 
-      if (fsData && fsData.publisherId && (!apiData || !apiData.publisherId)) {
+      const fsConfigured = hasConfiguredAdSense(fsData);
+      const apiConfigured = hasConfiguredAdSense(apiData);
+
+      if (fsData && fsConfigured && (!apiData || !apiConfigured)) {
         applyUpdate(fsData);
-      } else if (apiData && (apiData.publisherId || apiData.headerScripts || !fsData)) {
+      } else if (apiData && apiConfigured) {
         applyUpdate(apiData);
-      } else if (fsData) {
+      } else if (fsData && fsConfigured) {
         applyUpdate(fsData);
+      } else if (!hasConfiguredAdSense(cachedConfig) && (apiData || fsData)) {
+        applyUpdate(apiData || fsData!);
       }
     });
 

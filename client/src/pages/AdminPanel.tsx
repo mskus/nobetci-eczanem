@@ -74,6 +74,7 @@ import {
 import {
   AdSenseConfigClient,
   getAdSenseConfigClient,
+  hasConfiguredAdSense,
   loadAdSenseFromFirestore,
   saveAdSenseConfigClient,
   saveAdSenseToFirestore,
@@ -81,6 +82,7 @@ import {
 import {
   deleteMobileFileMetaFromFirestore,
   deleteMobileLinkFromFirestore,
+  fetchPublicMobileFromFirestore,
   refreshMobileDownloads,
   saveMobileFileMetaToFirestore,
   saveMobileLinkToFirestore,
@@ -221,6 +223,7 @@ export default function AdminPanel() {
   const [passwordInput, setPasswordInput] = useState("");
   const [setupConfirmInput, setSetupConfirmInput] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [firebaseAuthLoading, setFirebaseAuthLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
 
   const [activeTab, setActiveTab] = useState<"analytics" | "mobile" | "messages" | "adsense" | "settings">(
@@ -228,6 +231,7 @@ export default function AdminPanel() {
   );
 
   const { authReady, user: fbUser, isFirebaseAdmin, signInWithGoogle, signOutGoogle } = useFirebaseAuth();
+  const firebaseAutoAttemptedUidRef = useRef<string | null>(null);
 
   // Analytics State
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
@@ -340,6 +344,81 @@ export default function AdminPanel() {
     [authToken]
   );
 
+  // Exchange a verified Firebase Google ID Token for a server Bearer session token
+  const exchangeFirebaseTokenForAdminSession = useCallback(async (user: NonNullable<typeof fbUser>) => {
+    const idToken = await user.getIdToken();
+    const res = await fetch(`${API_BASE_URL}/api/admin/auth/firebase-login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken }),
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.success && json.token) {
+      setAuthToken(json.token);
+      setLoginError("");
+      return true;
+    }
+    throw new Error(json.error || "Google yönetici oturumu sunucuda doğrulanamadı.");
+  }, []);
+
+  // Auto-login silently across project updates & reloads when Firebase Google Admin session is active
+  useEffect(() => {
+    if (!authReady) return;
+    if (!fbUser || !isFirebaseAdmin) {
+      firebaseAutoAttemptedUidRef.current = null;
+      return;
+    }
+    if (authToken) return;
+    if (firebaseAutoAttemptedUidRef.current === fbUser.uid) return;
+
+    firebaseAutoAttemptedUidRef.current = fbUser.uid;
+    let cancelled = false;
+    setFirebaseAuthLoading(true);
+    exchangeFirebaseTokenForAdminSession(fbUser)
+      .catch((err) => {
+        if (!cancelled) {
+          setLoginError(err instanceof Error ? err.message : "Otomatik Google yönetici girişi başarısız.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFirebaseAuthLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, fbUser, isFirebaseAdmin, authToken, exchangeFirebaseTokenForAdminSession]);
+
+  // Primary persistent login via Google Firebase Admin Auth
+  const handleGoogleAdminLogin = async () => {
+    setLoginError("");
+    setFirebaseAuthLoading(true);
+    try {
+      const user = await signInWithGoogle();
+      if (user.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL || !user.emailVerified) {
+        await signOutGoogle().catch(() => {});
+        setLoginError(
+          `Bu hesap (${user.email || "bilinmiyor"}) yetkili yönetici değil. Lütfen ${BOOTSTRAPPED_ADMIN_EMAIL} ile giriş yapın.`
+        );
+        return;
+      }
+      firebaseAutoAttemptedUidRef.current = user.uid;
+      await exchangeFirebaseTokenForAdminSession(user);
+      toast.success("Kalıcı Google yönetici girişi başarılı!", {
+        description: "Oturumunuz ve tüm AdSense / mobil ayarlarınız bulut veritabanı ile senkronize.",
+      });
+    } catch (err: any) {
+      setLoginError(
+        err?.message && !String(err.message).includes("popup")
+          ? String(err.message)
+          : "Google doğrulama penceresi kapatıldı veya giriş başarısız oldu."
+      );
+    } finally {
+      setFirebaseAuthLoading(false);
+    }
+  };
+
   // First-Run Initial Admin Password Setup
   const handleInitialSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -417,6 +496,8 @@ export default function AdminPanel() {
     } catch {
       // clear local memory regardless
     }
+    firebaseAutoAttemptedUidRef.current = null;
+    await signOutGoogle().catch(() => {});
     setAuthToken(null);
     setAnalytics(null);
     setMessages([]);
@@ -515,29 +596,6 @@ export default function AdminPanel() {
     }
   }, [authToken, adminFetch, isFirebaseAdmin]);
 
-  // Fetch AdSense Config (merge API + Firestore persistent config)
-  const loadAdSense = useCallback(async () => {
-    try {
-      const [apiRes, fsData] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        loadAdSenseFromFirestore().catch(() => null),
-      ]);
-      const apiData = apiRes?.success && apiRes?.data ? (apiRes.data as AdSenseConfigClient) : null;
-      const chosen =
-        apiData && (apiData.publisherId || apiData.headerScripts || !fsData) ? apiData : fsData || apiData;
-      if (chosen) {
-        setAdConfig(chosen);
-        saveAdSenseConfigClient(chosen);
-        return;
-      }
-    } catch {
-      // ignore
-    }
-    setAdConfig(getAdSenseConfigClient());
-  }, []);
-
   // Fetch AdSense Verification Status
   const loadAdSenseVerify = useCallback(async () => {
     if (!authToken) return;
@@ -556,6 +614,46 @@ export default function AdminPanel() {
       setAdVerifyLoading(false);
     }
   }, [authToken, adminFetch]);
+
+  // Fetch AdSense Config (Firestore persistent primary + server runtime auto-heal)
+  const loadAdSense = useCallback(async () => {
+    try {
+      const [apiRes, fsData] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/adsense/public`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        loadAdSenseFromFirestore().catch(() => null),
+      ]);
+      const apiData = apiRes?.success && apiRes?.data ? (apiRes.data as AdSenseConfigClient) : null;
+      const fsConfigured = hasConfiguredAdSense(fsData);
+      const apiConfigured = hasConfiguredAdSense(apiData);
+      const chosen = fsConfigured ? fsData : apiConfigured ? apiData : fsData || apiData;
+
+      if (chosen) {
+        setAdConfig(chosen);
+        saveAdSenseConfigClient(chosen);
+
+        // If server restarted/updated and lost runtime config while Firestore still has it, auto-heal server
+        if (authToken && fsData && fsConfigured && !apiConfigured) {
+          const healRes = await adminFetch("/api/admin/adsense", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(fsData),
+          }).catch(() => null);
+          if (healRes?.ok) {
+            void loadAdSenseVerify();
+          }
+        } else if (isFirebaseAdmin && apiData && apiConfigured && !fsConfigured) {
+          // If server had config from earlier session before Firestore was linked, persist it to Firestore
+          await saveAdSenseToFirestore(apiData).catch(() => {});
+        }
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    setAdConfig(getAdSenseConfigClient());
+  }, [authToken, adminFetch, isFirebaseAdmin, loadAdSenseVerify]);
 
   // Reset stored analytics sessions (both Express and Firestore)
   const handleClearAnalytics = async () => {
@@ -576,17 +674,82 @@ export default function AdminPanel() {
     }
   };
 
-  // Fetch Mobile App Distribution Config
+  // Fetch Mobile App Distribution Config (merge server + Firestore & auto-heal after update)
   const loadMobileConfig = useCallback(async () => {
     if (!authToken) return;
     setMobileLoading(true);
     try {
-      const res = await adminFetch("/api/admin/mobile-app");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setMobileConfig(json.data);
-        }
+      const [res, fsMobile] = await Promise.all([
+        adminFetch("/api/admin/mobile-app").catch(() => null),
+        fetchPublicMobileFromFirestore().catch(() => null),
+      ]);
+      const json = res?.ok ? await res.json().catch(() => null) : null;
+      const serverData: MobileAppDistributionConfig | null =
+        json?.success && json?.data ? (json.data as MobileAppDistributionConfig) : null;
+
+      const serverHasStore = Boolean(
+        serverData &&
+          (serverData.androidPlayUrl ||
+            serverData.iosAppStoreUrl ||
+            serverData.directApkUrl ||
+            serverData.releaseNotes ||
+            serverData.showDownloadBanner)
+      );
+      const fsHasStore = Boolean(
+        fsMobile &&
+          (fsMobile.androidPlayUrl ||
+            fsMobile.iosAppStoreUrl ||
+            fsMobile.directApkUrl ||
+            fsMobile.releaseNotes ||
+            fsMobile.showDownloadBanner)
+      );
+
+      const mergedLinks =
+        serverData && serverData.links.length > 0
+          ? serverData.links
+          : fsMobile?.links?.map((l) => ({
+              id: l.id,
+              title: l.title,
+              url: l.url,
+              platform: l.platform,
+              description: l.description || "",
+              createdAt: l.createdAt || new Date().toISOString(),
+            })) || [];
+
+      const merged: MobileAppDistributionConfig = {
+        ...EMPTY_MOBILE_CONFIG,
+        ...(serverData || {}),
+        appName: serverData?.appName || fsMobile?.appName || EMPTY_MOBILE_CONFIG.appName,
+        latestVersion:
+          (serverHasStore ? serverData?.latestVersion : fsMobile?.latestVersion || serverData?.latestVersion) ||
+          EMPTY_MOBILE_CONFIG.latestVersion,
+        releaseNotes: serverData?.releaseNotes || fsMobile?.releaseNotes || "",
+        showDownloadBanner: Boolean(serverData?.showDownloadBanner || fsMobile?.showDownloadBanner),
+        androidPlayUrl: serverData?.androidPlayUrl || fsMobile?.androidPlayUrl || "",
+        iosAppStoreUrl: serverData?.iosAppStoreUrl || fsMobile?.iosAppStoreUrl || "",
+        directApkUrl: serverData?.directApkUrl || fsMobile?.directApkUrl || "",
+        links: mergedLinks,
+        files: serverData?.files || [],
+        updatedAt: serverData?.updatedAt || fsMobile?.updatedAt || "",
+      };
+
+      setMobileConfig(merged);
+
+      // Auto-heal Express runtime if server lost mobile store settings during an update
+      if (!serverHasStore && fsHasStore && fsMobile) {
+        await adminFetch("/api/admin/mobile-app", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            appName: merged.appName,
+            latestVersion: merged.latestVersion,
+            releaseNotes: merged.releaseNotes,
+            showDownloadBanner: merged.showDownloadBanner,
+            androidPlayUrl: merged.androidPlayUrl,
+            iosAppStoreUrl: merged.iosAppStoreUrl,
+            directApkUrl: merged.directApkUrl,
+          }),
+        }).catch(() => {});
       }
     } catch {
       // handled by adminFetch
@@ -619,15 +782,29 @@ export default function AdminPanel() {
       if (res.ok && json.success && json.data) {
         setAdConfig(json.data);
         saveAdSenseConfigClient(json.data);
+
+        let cloudSaved = false;
         if (isFirebaseAdmin) {
-          await saveAdSenseToFirestore(json.data);
+          try {
+            await saveAdSenseToFirestore(json.data);
+            cloudSaved = true;
+          } catch {
+            toast.error("Sunucuya yazıldı ancak kalıcı bulut veritabanına (Firestore) kaydedilemedi.");
+          }
+        } else {
+          toast.warning("Google Bulut DB bağlı değil: Ayarlar yalnızca sunucu belleğine yazıldı.", {
+            description: "Güncellemelerde kaybolmaması için üst menüden 'Bulut DB Bağla' butonunu kullanın.",
+          });
         }
+
         await loadAdSenseVerify();
-        toast.success("AdSense ve Doğrulama Ayarları Kaydedildi!", {
-          description: json.data.publisherId
-            ? `${json.data.publisherId} için SSR <head> etiketi, /ads.txt ve kalıcı veritabanı güncellendi.`
-            : "Ayarlar sunucu ve veritabanında güncellendi.",
-        });
+        if (cloudSaved) {
+          toast.success("AdSense Ayarları Kalıcı Olarak Kaydedildi!", {
+            description: json.data.publisherId
+              ? `${json.data.publisherId} için SSR <head>, /ads.txt ve Firestore güncellendi.`
+              : "Ayarlar sunucu ve Firestore veritabanında güncellendi.",
+          });
+        }
       } else {
         toast.error(json.error || "AdSense ayarları kaydedilemedi.");
       }
@@ -658,14 +835,27 @@ export default function AdminPanel() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
-        setMobileConfig(json.data);
+        setMobileConfig((prev) => ({
+          ...json.data,
+          links: json.data.links?.length ? json.data.links : prev.links,
+        }));
+        let cloudSaved = false;
         if (isFirebaseAdmin) {
-          await saveMobileSettingsToFirestore(json.data);
+          try {
+            await saveMobileSettingsToFirestore(json.data);
+            cloudSaved = true;
+          } catch {
+            toast.error("Sunucuya yazıldı ancak bulut veritabanına (Firestore) kaydedilemedi.");
+          }
+        } else {
+          toast.warning("Google Bulut DB bağlı değil: Ayarlar güncellemede sıfırlanabilir.");
         }
         refreshMobileDownloads();
-        toast.success("Nöbetçi Eczanem Mobil bilgileri kaydedildi!", {
-          description: "Ana sayfadaki indirme alanı ve bulut veritabanı senkronize edildi.",
-        });
+        if (cloudSaved) {
+          toast.success("Nöbetçi Eczanem Mobil bilgileri kalıcı olarak kaydedildi!", {
+            description: "Ana sayfa indirme alanı ve Firestore veritabanı senkronize edildi.",
+          });
+        }
       } else {
         toast.error(json.error || "Mobil ayarlar kaydedilemedi.");
       }
@@ -699,7 +889,13 @@ export default function AdminPanel() {
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
         if (isFirebaseAdmin && json.link) {
-          await saveMobileLinkToFirestore(json.link);
+          try {
+            await saveMobileLinkToFirestore(json.link);
+          } catch {
+            toast.error("Link eklendi ancak Firestore'a kaydedilemedi.");
+          }
+        } else if (!isFirebaseAdmin) {
+          toast.warning("Kalıcı kayıt için Google Bulut DB bağlayın.");
         }
         refreshMobileDownloads();
         setNewLinkTitle("");
@@ -723,11 +919,20 @@ export default function AdminPanel() {
         method: "DELETE",
       });
       const json = await res.json().catch(() => ({}));
+      let fsDeleted = false;
       if (isFirebaseAdmin) {
-        await deleteMobileLinkFromFirestore(id).catch(() => {});
+        try {
+          await deleteMobileLinkFromFirestore(id);
+          fsDeleted = true;
+        } catch {
+          // handled below
+        }
       }
-      if (res.ok && json.success && json.data) {
-        setMobileConfig(json.data);
+      if ((res.ok && json.success && json.data) || fsDeleted) {
+        setMobileConfig((prev) => ({
+          ...(json?.data || prev),
+          links: prev.links.filter((item) => item.id !== id),
+        }));
         refreshMobileDownloads();
         toast.info("Mobil link silindi.");
       } else {
@@ -766,14 +971,16 @@ export default function AdminPanel() {
       if (res.ok && json.success && json.data) {
         setMobileConfig(json.data);
         if (isFirebaseAdmin && json.file) {
-          await saveMobileFileMetaToFirestore(json.file);
+          await saveMobileFileMetaToFirestore(json.file).catch(() => {});
         }
         refreshMobileDownloads();
         setSelectedFile(null);
         setUploadVersion("");
         setUploadNotes("");
         if (fileInputRef.current) fileInputRef.current.value = "";
-        toast.success("Dosya yüklendi ve ana sayfada indirmeye açıldı!");
+        toast.success("Dosya sunucuya yüklendi ve ana sayfada indirmeye açıldı!", {
+          description: "Not: Ham dosyalar sunucu diskinde tutulur; kalıcı dağıtım için Play Store / harici HTTPS URL de ekleyin.",
+        });
       } else {
         toast.error(json.error || "Dosya yüklenemedi.");
       }
@@ -936,9 +1143,11 @@ export default function AdminPanel() {
 
   const unreadCount = messages.filter((m) => !m.isRead).length;
 
-  // 1. GİRİŞ VEYA İLK KURULUM EKRANI (Şifreli Sunucu Doğrulaması)
+  // 1. GİRİŞ EKRANI (Kalıcı Google Yönetici Girişi + Opsiyonel Yerel Şifre)
   if (!isAuthenticated) {
     const isSetupMode = authStatus?.mode === "setup_required";
+    const checkingSession = statusLoading || firebaseAuthLoading || (!authReady && Boolean(fbUser));
+
     return (
       <main className="py-16 sm:py-24">
         <div className="container max-w-md mx-auto px-4">
@@ -946,93 +1155,30 @@ export default function AdminPanel() {
             <div className="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-4 shadow-md">
               <Shield size={28} className="text-emerald-400" />
             </div>
-            <h1 className="text-2xl font-black text-slate-900 mb-1">
-              {isSetupMode ? "İlk Kurulum · Yönetici Şifresi" : "Yönetici Paneli"}
-            </h1>
+            <h1 className="text-2xl font-black text-slate-900 mb-1">Yönetici Paneli</h1>
             <p className="text-xs text-slate-500 mb-6">
-              {isSetupMode
-                ? "Sistemde henüz bir yönetici şifresi tanımlı değil. Güçlü bir şifre belirleyerek paneli kilitleyin."
-                : "Tüm yönetim uç noktaları şifreli oturum anahtarı ile korunmaktadır. Devam etmek için giriş yapınız."}
+              Google hesabınızla giriş yaptığınızda yönetici yetkiniz, AdSense ayarlarınız ve mobil linkleriniz güncellemelerde sıfırlanmaz; kalıcı veritabanında korunur.
             </p>
 
-            {statusLoading ? (
-              <div className="py-8 text-xs font-bold text-slate-500 flex items-center justify-center gap-2">
-                <RefreshCw size={15} className="animate-spin" />
-                <span>Güvenlik durumu kontrol ediliyor...</span>
+            {checkingSession ? (
+              <div className="py-8 text-xs font-bold text-slate-600 flex flex-col items-center justify-center gap-2.5">
+                <RefreshCw size={20} className="animate-spin text-emerald-600" />
+                <span>Kalıcı yönetici oturumu doğrulanıyor...</span>
               </div>
-            ) : isSetupMode ? (
-              <form onSubmit={handleInitialSetup} className="space-y-4 text-left">
-                <div>
-                  <label className="block text-xs font-black uppercase text-slate-700 mb-1.5">
-                    Yeni Yönetici Şifresi (En az 8 karakter)
-                  </label>
-                  <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      placeholder="Güçlü bir şifre belirleyin..."
-                      className="w-full pl-10 pr-4 py-3 text-sm font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-black uppercase text-slate-700 mb-1.5">
-                    Şifreyi Onayla
-                  </label>
-                  <div className="relative">
-                    <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={setupConfirmInput}
-                      onChange={(e) => setSetupConfirmInput(e.target.value)}
-                      placeholder="Şifreyi tekrar giriniz..."
-                      className="w-full pl-10 pr-4 py-3 text-sm font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
-                    />
-                  </div>
-                </div>
-
-                {loginError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-2">
-                    <AlertCircle size={14} className="shrink-0" />
-                    <span>{loginError}</span>
-                  </div>
-                )}
-
+            ) : (
+              <div className="space-y-4 text-left">
                 <button
-                  type="submit"
-                  disabled={authSubmitting}
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  disabled={firebaseAuthLoading}
                   className="w-full h-12 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-black text-sm rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all"
                 >
-                  <ShieldCheck size={16} />
-                  <span>{authSubmitting ? "Oluşturuluyor..." : "Şifreyi Oluştur ve Giriş Yap"}</span>
+                  <Database size={17} />
+                  <span>Google ile Kalıcı Yönetici Girişi</span>
                 </button>
-              </form>
-            ) : (
-              <form onSubmit={handleLogin} className="space-y-4 text-left">
-                <div>
-                  <label className="block text-xs font-black uppercase text-slate-700 mb-1.5 flex items-center justify-between">
-                    <span>Yönetici Şifresi</span>
-                    <span className="text-[10px] text-emerald-600 font-bold">Şifreli Doğrulama</span>
-                  </label>
-                  <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="password"
-                      required
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      placeholder="Şifrenizi giriniz..."
-                      className="w-full pl-10 pr-4 py-3 text-sm font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-red-600 bg-slate-50 focus:bg-white"
-                    />
-                  </div>
-                </div>
+                <p className="text-[11px] text-center text-slate-500">
+                  Yetkili hesap: <strong className="text-slate-700">{BOOTSTRAPPED_ADMIN_EMAIL}</strong>
+                </p>
 
                 {loginError && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-2">
@@ -1041,15 +1187,96 @@ export default function AdminPanel() {
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="w-full h-12 bg-slate-900 hover:bg-black disabled:opacity-60 text-white font-black text-sm rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all active:scale-[0.99]"
-                >
-                  <KeyRound size={16} />
-                  <span>{authSubmitting ? "Doğrulanıyor..." : "Panele Giriş Yap"}</span>
-                </button>
-              </form>
+                <details className="pt-3 border-t border-slate-200" open={Boolean(passwordInput)}>
+                  <summary className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer select-none text-center">
+                    {isSetupMode
+                      ? "Alternatif: Yerel Sunucu Şifresi Belirle"
+                      : "Alternatif: Yerel Sunucu Şifresi ile Giriş"}
+                  </summary>
+
+                  <div className="pt-4">
+                    {isSetupMode ? (
+                      <form onSubmit={handleInitialSetup} className="space-y-3 text-left">
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                          Not: Yerel şifre yalnızca çalışan sunucu örneği için geçerlidir. Kalıcı giriş ve ayar senkronizasyonu için yukarıdaki <strong>Google ile Kalıcı Giriş</strong> butonunu kullanın.
+                        </p>
+                        <div>
+                          <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                            Yeni Yerel Şifre (En az 8 karakter)
+                          </label>
+                          <div className="relative">
+                            <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type="password"
+                              required
+                              minLength={8}
+                              value={passwordInput}
+                              onChange={(e) => setPasswordInput(e.target.value)}
+                              placeholder="Güçlü bir şifre belirleyin..."
+                              className="w-full pl-10 pr-4 py-2.5 text-sm font-bold border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                            Şifreyi Onayla
+                          </label>
+                          <div className="relative">
+                            <KeyRound size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type="password"
+                              required
+                              minLength={8}
+                              value={setupConfirmInput}
+                              onChange={(e) => setSetupConfirmInput(e.target.value)}
+                              placeholder="Şifreyi tekrar giriniz..."
+                              className="w-full pl-10 pr-4 py-2.5 text-sm font-bold border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={authSubmitting}
+                          className="w-full h-11 bg-slate-900 hover:bg-black disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <ShieldCheck size={15} />
+                          <span>{authSubmitting ? "Oluşturuluyor..." : "Yerel Şifreyi Oluştur ve Giriş Yap"}</span>
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleLogin} className="space-y-3 text-left">
+                        <div>
+                          <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                            Yerel Yönetici Şifresi
+                          </label>
+                          <div className="relative">
+                            <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type="password"
+                              required
+                              value={passwordInput}
+                              onChange={(e) => setPasswordInput(e.target.value)}
+                              placeholder="Şifrenizi giriniz..."
+                              className="w-full pl-10 pr-4 py-2.5 text-sm font-bold border border-slate-300 rounded-xl focus:outline-none focus:border-red-600 bg-slate-50 focus:bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={authSubmitting}
+                          className="w-full h-11 bg-slate-900 hover:bg-black disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <KeyRound size={15} />
+                          <span>{authSubmitting ? "Doğrulanıyor..." : "Şifre ile Giriş Yap"}</span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </details>
+              </div>
             )}
           </div>
         </div>
@@ -1097,21 +1324,9 @@ export default function AdminPanel() {
             ) : (
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    const user = await signInWithGoogle();
-                    if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-                      toast.success("Kalıcı Bulut Veritabanı bağlandı!", {
-                        description: "Tüm ziyaretçi logları, konumlar ve ayarlar artık kalıcı olarak yükleniyor.",
-                      });
-                    } else {
-                      toast.warning(`Lütfen yetkili admin hesabı (${BOOTSTRAPPED_ADMIN_EMAIL}) ile giriş yapın.`);
-                    }
-                  } catch {
-                    toast.error("Google doğrulama penceresi kapatıldı veya başarısız oldu.");
-                  }
-                }}
-                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                onClick={handleGoogleAdminLogin}
+                disabled={firebaseAuthLoading}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Database size={14} />
                 <span>Bulut DB Bağla (Kalıcı Kayıt)</span>
@@ -1707,6 +1922,22 @@ export default function AdminPanel() {
               </div>
             </div>
 
+            {!isFirebaseAdmin && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-amber-950 font-medium">
+                  <strong>Kalıcı Bulut DB Bağlı Değil:</strong> Mağaza bağlantıları ve özel mobil linklerin proje güncellemelerinde sıfırlanmaması için Google hesabınızı bağlayın.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Database size={14} />
+                  <span>Kalıcı Kayıt İçin Google DB Bağla</span>
+                </button>
+              </div>
+            )}
+
             {mobileLoading && !mobileConfig.updatedAt ? (
               <div className="p-10 text-center text-sm font-bold text-slate-500">Mobil ayarlar yükleniyor...</div>
             ) : (
@@ -1953,6 +2184,10 @@ export default function AdminPanel() {
                       </div>
                     </div>
 
+                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                      <strong>Not:</strong> Mağaza linkleri, doğrudan APK URL&apos;leri ve özel bağlantılar kalıcı veritabanında saklanır. Buradan yüklenen ham dosyalar sunucu diskinde tutulduğundan, proje güncellemelerinde etkilenmemesi için APK&apos;yı Play Store, GitHub Releases veya harici HTTPS linki olarak da eklemeniz önerilir.
+                    </p>
+
                     <form onSubmit={handleUploadMobileFile} className="space-y-3">
                       <div className="p-4 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 transition-colors">
                         <input
@@ -2184,6 +2419,22 @@ export default function AdminPanel() {
         {/* 4. SEKME: GOOGLE ADSENSE VE REKLAM YÖNETİMİ */}
         {activeTab === "adsense" && (
           <form onSubmit={handleSaveAdSense} className="space-y-6">
+            {!isFirebaseAdmin && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-amber-950 font-medium">
+                  <strong>Kalıcı Bulut DB Bağlı Değil:</strong> AdSense yayıncı kimliği ve reklam yuvalarının her proje güncellemesinden sonra otomatik yüklenmesi için Google hesabınızı bağlayın.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Database size={14} />
+                  <span>Kalıcı Kayıt İçin Google DB Bağla</span>
+                </button>
+              </div>
+            )}
+
             {/* Canlı Google AdSense Site Doğrulama Kontrol Kartı */}
             <div className="p-5 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

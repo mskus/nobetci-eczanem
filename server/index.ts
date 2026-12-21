@@ -65,6 +65,8 @@ import {
   getAnalyticsReport,
   clearAnalyticsStore,
   hydrateRuntimeConfigsFromFirestoreRest,
+  ensureFirestoreHydrated,
+  verifyFirebaseGoogleIdToken,
   type MobilePlatformTag,
 } from "./services/adminService.js";
 import {
@@ -256,7 +258,8 @@ async function startServer() {
   });
 
   // AdSense: Dynamic /ads.txt for Google AdSense publisher verification
-  app.get("/ads.txt", (_req, res) => {
+  app.get("/ads.txt", async (_req, res) => {
+    await ensureFirestoreHydrated();
     const content = buildAdsTxtContent();
     res.setHeader("Cache-Control", "public, max-age=300");
     res.type("text/plain; charset=utf-8").send(content ? `${content}\n` : "# ads.txt - Henuz Google AdSense Yayinci Kimligi tanimlanmadi\n");
@@ -1752,6 +1755,51 @@ async function startServer() {
     return res.status(401).json({ success: false, error: "Hatalı yönetici şifresi." });
   });
 
+  // 13c-2. Persistent Admin Auth via Google Firebase ID Token (survives container updates & restarts)
+  app.post("/api/admin/auth/firebase-login", async (req, res) => {
+    const ip =
+      String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown")
+        .split(",")[0]
+        .trim();
+    const limitCheck = checkLoginRateLimit(ip);
+    if (!limitCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        error: `Çok fazla hatalı deneme. Lütfen ${Math.ceil((limitCheck.retryAfterSec || 60) / 60)} dakika sonra tekrar deneyin.`,
+      });
+    }
+
+    const authHeader = String(req.headers.authorization || "");
+    const bearerIdToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const idToken =
+      typeof req.body?.idToken === "string" && req.body.idToken.trim()
+        ? req.body.idToken.trim()
+        : bearerIdToken;
+
+    const verified = await verifyFirebaseGoogleIdToken(idToken);
+    if (!verified) {
+      recordLoginFailure(ip);
+      return res.status(401).json({
+        success: false,
+        error: "Google yönetici doğrulaması başarısız. Lütfen yetkili yönetici Google hesabıyla giriş yapın.",
+      });
+    }
+
+    clearLoginFailures(ip);
+    recordAdminLogin();
+    await ensureFirestoreHydrated();
+    const session = issueAdminSessionToken();
+    const status = getAdminAuthStatus();
+    return res.json({
+      success: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      email: verified.email,
+      mode: "firebase_google",
+      secretRoute: status.secretRoute,
+    });
+  });
+
   // 13d. Admin Logout (server-side token revocation)
   app.post("/api/admin/auth/logout", requireAdminAuth, (req, res) => {
     revokeAdminSessionToken(extractBearerToken(req));
@@ -1879,8 +1927,9 @@ async function startServer() {
   });
 
   // 21. AdSense & Ads: Public config for frontend
-  app.get("/api/adsense/public", (_req, res) => {
+  app.get("/api/adsense/public", async (_req, res) => {
     try {
+      await ensureFirestoreHydrated();
       const cfg = getAdSenseConfig();
       res.setHeader("Cache-Control", "no-store");
       res.json({
@@ -1913,8 +1962,9 @@ async function startServer() {
   });
 
   // 22b. AdSense: Live verification readiness diagnostic (protected)
-  app.get("/api/admin/adsense/verify", requireAdminAuth, (_req, res) => {
+  app.get("/api/admin/adsense/verify", requireAdminAuth, async (_req, res) => {
     try {
+      await ensureFirestoreHydrated();
       const cfg = getAdSenseConfig();
       const validPublisherId = /^ca-pub-\d{10,20}$/.test(cfg.publisherId);
       const adsTxt = buildAdsTxtContent(cfg);
@@ -1944,7 +1994,8 @@ async function startServer() {
   });
 
   // 23. Nöbetçi Eczanem Mobil: Public Downloads & Links Metadata
-  app.get(["/api/mobile/v1/downloads", "/api/mobile/downloads"], (_req, res) => {
+  app.get(["/api/mobile/v1/downloads", "/api/mobile/downloads"], async (_req, res) => {
+    await ensureFirestoreHydrated();
     const cfg = getMobileAppConfig();
     res.setHeader("Cache-Control", "public, max-age=120");
     res.json({
@@ -1996,7 +2047,8 @@ async function startServer() {
   });
 
   // 25. Nöbetçi Eczanem Mobil: Admin Config, Links & Secure File Upload (ALL protected)
-  app.get("/api/admin/mobile-app", requireAdminAuth, (_req, res) => {
+  app.get("/api/admin/mobile-app", requireAdminAuth, async (_req, res) => {
+    await ensureFirestoreHydrated();
     res.json({ success: true, data: getMobileAppConfig() });
   });
 
