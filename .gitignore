@@ -134,3 +134,5 @@ android/app/src/main/assets/capacitor.config.json
 
 # Heavy Play Store generated PNGs (distributed via GitHub Release ZIP & regenerated via scripts/)
 play-store-assets/metadata/android/**/images/
+__pycache__/
+*.pyc
