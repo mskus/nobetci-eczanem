@@ -1,28 +1,26 @@
-import { useEffect, useState, useMemo } from "react";
+import { Suspense, lazy, useEffect, useState, useMemo } from "react";
 import {
   Activity,
   AlertTriangle,
-  Bell,
   BellRing,
-  Calendar,
-  CheckCircle2,
   Clock,
-  Compass,
   Filter,
-  Info,
   Loader2,
-  MapPin,
   Navigation,
   Radio,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
-  Sparkles,
   Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { RealLeafletMap } from "@/components/RealLeafletMap";
 import { calculateDistanceKm, formatDistance } from "@/lib/turkeyGeoData";
+
+const RealLeafletMap = lazy(() =>
+  import("@/components/RealLeafletMap").then((m) => ({
+    default: m.RealLeafletMap,
+  }))
+);
 
 export interface AFADEarthquakeEvent {
   eventID: string;
@@ -317,13 +315,23 @@ export default function EarthquakeTracker() {
             <span className="text-[11px] font-semibold text-slate-400">{source}</span>
           </div>
 
-          <RealLeafletMap
-            pharmacies={mapPharmacies as any}
-            selectedPharmacy={0}
-            onSelect={() => {}}
-            userLocation={userLocation}
-            areaTitle="AFAD Türkiye Deprem Haritası"
-          />
+          <div className="relative w-full h-[300px] sm:h-[380px] bg-slate-100">
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-500">
+                  Deprem haritası yükleniyor...
+                </div>
+              }
+            >
+              <RealLeafletMap
+                pharmacies={mapPharmacies as any}
+                selectedPharmacy={0}
+                onSelect={() => {}}
+                userLocation={userLocation}
+                areaTitle="AFAD Türkiye Deprem Haritası"
+              />
+            </Suspense>
+          </div>
         </div>
 
         {/* Earthquake List Grid */}

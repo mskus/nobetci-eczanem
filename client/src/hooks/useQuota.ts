@@ -1,5 +1,21 @@
 import { useState, useEffect, useCallback } from "react";
-import { QuotaData } from "@/components/QuotaBadge";
+
+export interface QuotaData {
+  limit: number;
+  used: number;
+  remaining: number;
+  savedByCache: number;
+  cacheHitRate: string;
+  period: string;
+  lastRequestAt: string | null;
+  history?: Array<{
+    timestamp: string;
+    endpoint: string;
+    query: string;
+    fromCache: boolean;
+    count?: number;
+  }>;
+}
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LOCAL_QUOTA_KEY = "nobetci_eczane_live_quota_v2";

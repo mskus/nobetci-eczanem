@@ -10,11 +10,6 @@ import {
   getEczaneAdresiDetail,
 } from "./services/eczaneAdresiApi.js";
 import { getOfficialChamberPharmacies } from "./services/officialChambersApi.js";
-import {
-  getRapidApiCities,
-  getRapidApiPharmacies,
-  getRapidApiLocations,
-} from "./services/rapidApi.js";
 import { getQuotaSummary } from "./services/quotaService.js";
 import { getCache, setCache } from "./services/cacheService.js";
 import crypto from "crypto";
@@ -494,6 +489,18 @@ async function startServer() {
     };
   };
 
+  // Helper: fetch official chamber capped at ~1.5s so slow hosts never stall responses
+  const fetchChamberFast = async (citySlug: string, district?: string, timeoutMs = 1500) => {
+    try {
+      return await Promise.race([
+        getOfficialChamberPharmacies(citySlug, district),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+      ]);
+    } catch {
+      return null;
+    }
+  };
+
   // 4. On-duty pharmacies by city/district/date — Authoritative Official Sources First (ZERO fake data)
   app.get(["/api/pharmacies/on-duty", "/api/mobile/v1/pharmacies"], async (req, res) => {
     const city = (req.query.city as string) || "istanbul";
@@ -506,47 +513,45 @@ async function startServer() {
     const displayCityName = cityMatch ? cityMatch.name : city;
     const citySlug = toTurkishSlug(displayCityName);
 
-    // Priority 1: Direct Official Chamber of Pharmacists (e.g. Bursa beo.org.tr, İzmir, Kayseri, Aydın)
-    try {
-      const chamberRes = await getOfficialChamberPharmacies(citySlug, district);
-      if (chamberRes && chamberRes.pharmacies.length > 0) {
-        return res.json({
-          success: true,
-          data: {
-            city: chamberRes.city,
-            district:
-              district && district !== "Tümü"
-                ? { name: district, slug: toTurkishSlug(district) }
-                : null,
-            days: [
-              {
-                day: "Bugün",
-                date: chamberRes.date,
-                count: chamberRes.pharmacies.length,
-                pharmacies: chamberRes.pharmacies,
-              },
-            ],
-          },
-          wasCacheHit: chamberRes.wasCacheHit,
-          source: chamberRes.sourceName,
-          sourceUrl: chamberRes.sourceUrl,
-          quota: getQuotaSummary(),
-        });
-      }
-    } catch (chamberErr: any) {
-      console.warn(
-        `Official chamber fetch failed for ${citySlug}, trying e-Devlet/TİTCK:`,
-        chamberErr.message || chamberErr
-      );
+    // Run Official Chamber (capped 1.5s) and e-Devlet/TİTCK (EczaneAdresi) in parallel
+    const [chamberSettled, eaSettled] = await Promise.allSettled([
+      fetchChamberFast(citySlug, district, 1500),
+      getEczaneAdresiDutyPharmacies({ city: citySlug, district, limit: 200 }),
+    ]);
+
+    if (
+      chamberSettled.status === "fulfilled" &&
+      chamberSettled.value &&
+      chamberSettled.value.pharmacies.length > 0
+    ) {
+      const chamberRes = chamberSettled.value;
+      res.setHeader("Cache-Control", "public, max-age=120");
+      return res.json({
+        success: true,
+        data: {
+          city: chamberRes.city,
+          district:
+            district && district !== "Tümü"
+              ? { name: district, slug: toTurkishSlug(district) }
+              : null,
+          days: [
+            {
+              day: "Bugün",
+              date: chamberRes.date,
+              count: chamberRes.pharmacies.length,
+              pharmacies: chamberRes.pharmacies,
+            },
+          ],
+        },
+        wasCacheHit: chamberRes.wasCacheHit,
+        source: chamberRes.sourceName,
+        sourceUrl: chamberRes.sourceUrl,
+        quota: getQuotaSummary(),
+      });
     }
 
-    // Priority 2: Official e-Devlet / TİTCK via EczaneAdresi Public API (72+ cities, 0 quota, 100% synced)
-    try {
-      const eaData = await getEczaneAdresiDutyPharmacies({
-        city: citySlug,
-        district,
-        limit: 200,
-      });
+    if (eaSettled.status === "fulfilled" && eaSettled.value) {
+      const eaData = eaSettled.value;
       const list = eaData.pharmacies || eaData.data || (Array.isArray(eaData) ? eaData : []);
       if (Array.isArray(list) && list.length > 0) {
         const officialSrc = eaData.dataSource?.name
@@ -556,6 +561,7 @@ async function startServer() {
           mapEczaneAdresiItem(item, i, displayCityName, district, eaData.date, officialSrc)
         );
 
+        res.setHeader("Cache-Control", "public, max-age=120");
         return res.json({
           success: true,
           data: {
@@ -581,8 +587,6 @@ async function startServer() {
           quota: getQuotaSummary(),
         });
       }
-    } catch (eaErr: any) {
-      console.warn("EczaneAdresi (e-Devlet/TİTCK) failed, trying EczaneAPI:", eaErr.message || eaErr);
     }
 
     // Priority 3: Fallback to EczaneAPI ONLY for cities where e-Devlet/TİTCK is official_empty
@@ -645,56 +649,61 @@ async function startServer() {
       );
       const detectedSlug = toTurkishSlug(detectedCity);
 
-      // 1. Official Chamber (exact GPS coordinates!)
-      try {
-        const chamberRes = await getOfficialChamberPharmacies(detectedSlug);
-        if (chamberRes && chamberRes.pharmacies.length > 0) {
-          const withDist = chamberRes.pharmacies
-            .map((p) => {
-              const dist =
-                p.hasExactLocation && p.location.latitude && p.location.longitude
-                  ? Number(
-                      calculateDistanceKm(
-                        latitude,
-                        longitude,
-                        p.location.latitude,
-                        p.location.longitude
-                      ).toFixed(2)
-                    )
-                  : undefined;
-              return { ...p, distance: dist };
-            })
-            .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999));
+      // Run Official Chamber (capped 1.5s) & e-Devlet/TİTCK concurrently
+      const [chamberSettled, eaSettled] = await Promise.allSettled([
+        fetchChamberFast(detectedSlug, undefined, 1500),
+        getEczaneAdresiDutyPharmacies({ city: detectedSlug, limit: 200 }),
+      ]);
 
-          return res.json({
-            success: true,
-            data: {
-              city: chamberRes.city,
-              district:
-                detectedDistrict && detectedDistrict !== "Tümü"
-                  ? { name: detectedDistrict, slug: toTurkishSlug(detectedDistrict) }
-                  : null,
-              days: [
-                {
-                  day: "Bugün",
-                  date: chamberRes.date,
-                  count: withDist.length,
-                  pharmacies: withDist,
-                },
-              ],
-            },
-            wasCacheHit: chamberRes.wasCacheHit,
-            source: chamberRes.sourceName,
-            quota: getQuotaSummary(),
-          });
-        }
-      } catch (chamberErr: any) {
-        console.warn("Official chamber nearby failed:", chamberErr.message || chamberErr);
+      if (
+        chamberSettled.status === "fulfilled" &&
+        chamberSettled.value &&
+        chamberSettled.value.pharmacies.length > 0
+      ) {
+        const chamberRes = chamberSettled.value;
+        const withDist = chamberRes.pharmacies
+          .map((p) => {
+            const dist =
+              p.hasExactLocation && p.location.latitude && p.location.longitude
+                ? Number(
+                    calculateDistanceKm(
+                      latitude,
+                      longitude,
+                      p.location.latitude,
+                      p.location.longitude
+                    ).toFixed(2)
+                  )
+                : undefined;
+            return { ...p, distance: dist };
+          })
+          .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999));
+
+        res.setHeader("Cache-Control", "public, max-age=120");
+        return res.json({
+          success: true,
+          data: {
+            city: chamberRes.city,
+            district:
+              detectedDistrict && detectedDistrict !== "Tümü"
+                ? { name: detectedDistrict, slug: toTurkishSlug(detectedDistrict) }
+                : null,
+            days: [
+              {
+                day: "Bugün",
+                date: chamberRes.date,
+                count: withDist.length,
+                pharmacies: withDist,
+              },
+            ],
+          },
+          wasCacheHit: chamberRes.wasCacheHit,
+          source: chamberRes.sourceName,
+          quota: getQuotaSummary(),
+        });
       }
 
-      // 2. Official e-Devlet / TİTCK city list prioritized by detected district & real distance
-      try {
-        const eaData = await getEczaneAdresiDutyPharmacies({ city: detectedSlug, limit: 200 });
+      if (eaSettled.status === "fulfilled" && eaSettled.value) {
+        const eaData = eaSettled.value;
         const list = eaData.pharmacies || [];
         if (list.length > 0) {
           const officialSrc = eaData.dataSource?.name
@@ -730,6 +739,7 @@ async function startServer() {
               return (a.distance ?? 999) - (b.distance ?? 999);
             });
 
+          res.setHeader("Cache-Control", "public, max-age=120");
           return res.json({
             success: true,
             data: {
@@ -752,8 +762,6 @@ async function startServer() {
             quota: getQuotaSummary(),
           });
         }
-      } catch (eaCityErr: any) {
-        console.warn("EczaneAdresi city nearby failed:", eaCityErr.message || eaCityErr);
       }
     } catch (geoErr: any) {
       console.warn("Geo city resolution failed:", geoErr.message || geoErr);
@@ -903,23 +911,27 @@ async function startServer() {
         );
         const cityName = cityMeta ? cityMeta.name : provSlug;
 
-        try {
-          const chamberRes = await getOfficialChamberPharmacies(provSlug);
-          if (chamberRes && chamberRes.pharmacies.length > 0) {
-            return {
-              date: chamberRes.date,
-              cityName,
-              items: chamberRes.pharmacies,
-              alreadyNormalized: true,
-            };
-          }
-        } catch {}
+        // Run chamber (capped 1.4s) & e-Devlet/TİTCK concurrently so slow chamber hosts never stall nearest lookup
+        const [chamberSettled, eaSettled] = await Promise.allSettled([
+          fetchChamberFast(provSlug, undefined, 1400),
+          getEczaneAdresiDutyPharmacies({ city: provSlug, limit: 200 }),
+        ]);
 
-        try {
-          const eaData = await getEczaneAdresiDutyPharmacies({
-            city: provSlug,
-            limit: 200,
-          });
+        if (
+          chamberSettled.status === "fulfilled" &&
+          chamberSettled.value &&
+          chamberSettled.value.pharmacies.length > 0
+        ) {
+          return {
+            date: chamberSettled.value.date,
+            cityName,
+            items: chamberSettled.value.pharmacies,
+            alreadyNormalized: true,
+          };
+        }
+
+        if (eaSettled.status === "fulfilled" && eaSettled.value) {
+          const eaData = eaSettled.value;
           const list =
             eaData.pharmacies || eaData.data || (Array.isArray(eaData) ? eaData : []);
           if (Array.isArray(list) && list.length > 0) {
@@ -935,7 +947,7 @@ async function startServer() {
               alreadyNormalized: true,
             };
           }
-        } catch {}
+        }
 
         return { date: undefined, cityName, items: [], alreadyNormalized: true };
       };
@@ -996,6 +1008,7 @@ async function startServer() {
       collected.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
       const topItems = collected.slice(0, limit);
 
+      res.setHeader("Cache-Control", "public, max-age=120");
       return res.json({
         success: true,
         data: {
@@ -1643,51 +1656,6 @@ async function startServer() {
     } catch (err: any) {
       console.error("EczaneAdresi detail error:", err?.message || err);
       res.status(500).json({ success: false, error: "Eczane detayı alınamadı." });
-    }
-  });
-
-  // --- RapidAPI Endpoints ---
-
-  // 10. RapidAPI: /pharmacies-on-duty/cities
-  app.get("/api/rapidapi/pharmacies-on-duty/cities", async (_req, res) => {
-    try {
-      const data = await getRapidApiCities();
-      res.json({ success: true, ...data });
-    } catch (err: any) {
-      res
-        .status(err.status || 500)
-        .json({ success: false, error: err.message || "RapidAPI şehirler alınamadı" });
-    }
-  });
-
-  // 11. RapidAPI: /pharmacies-on-duty
-  app.get("/api/rapidapi/pharmacies-on-duty", async (req, res) => {
-    const city = (req.query.city as string) || "istanbul";
-    const district = req.query.district ? (req.query.district as string) : undefined;
-    try {
-      const data = await getRapidApiPharmacies({ city, district });
-      res.json({ success: true, ...data });
-    } catch (err: any) {
-      res
-        .status(err.status || 500)
-        .json({ success: false, error: err.message || "RapidAPI eczaneler alınamadı" });
-    }
-  });
-
-  // 12. RapidAPI: /pharmacies-on-duty/locations
-  app.get("/api/rapidapi/pharmacies-on-duty/locations", async (req, res) => {
-    const latitude = Number(req.query.latitude);
-    const longitude = Number(req.query.longitude);
-    if (isNaN(latitude) || isNaN(longitude)) {
-      return res.status(400).json({ success: false, error: "latitude ve longitude zorunludur" });
-    }
-    try {
-      const data = await getRapidApiLocations({ latitude, longitude });
-      res.json({ success: true, ...data });
-    } catch (err: any) {
-      res
-        .status(err.status || 500)
-        .json({ success: false, error: err.message || "RapidAPI lokasyon sorgusu başarısız" });
     }
   });
 

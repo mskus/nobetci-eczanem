@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { Route, Switch, Router as WouterRouter, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -160,10 +159,8 @@ export default function App() {
     <ErrorBoundary>
       <LanguageProvider>
         <ThemeProvider defaultTheme="light">
-          <TooltipProvider>
-            <Toaster position="top-center" />
-            <Router />
-          </TooltipProvider>
+          <Toaster position="top-center" />
+          <Router />
         </ThemeProvider>
       </LanguageProvider>
     </ErrorBoundary>

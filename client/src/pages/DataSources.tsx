@@ -147,24 +147,6 @@ export default function DataSources() {
       ],
     },
     {
-      id: "rapid-api",
-      name: "RapidAPI Nöbetçi Eczane",
-      badge: "Yedek Entegrasyon (62.500 Token)",
-      badgeColor: "bg-amber-50 text-amber-800 border-amber-200",
-      status: "Yedek Havuz Hazır",
-      statusColor: "text-amber-600 bg-amber-500",
-      capacity: "62.500 Token (250 İstek / Ay)",
-      rateLimit: "5 req / sn",
-      cacheStrategy: "Sabah 09:00 Devir Senkronizasyonu",
-      description:
-        "Birincil API kaynağında yoğunluk veya kesinti olduğunda devreye giren yedek nöbetçi eczane servisidir.",
-      endpoints: [
-        "GET /pharmacies-on-duty",
-        "GET /pharmacies-on-duty/cities",
-        "GET /pharmacies-on-duty/locations",
-      ],
-    },
-    {
       id: "eczaci-odalari",
       name: "Resmi Eczacı Odaları & İl Sağlık Md.",
       badge: "Yasal Dayanak & Kayıt Defteri",

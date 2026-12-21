@@ -274,7 +274,7 @@ async function fetchHtml(url: string, encoding: "utf-8" | "windows-1254" = "utf-
   const origin = new URL(url).origin;
   const res = await fetch(url, {
     headers: { ...BROWSER_HEADERS, Referer: `${origin}/` },
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(3000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   if (encoding === "windows-1254") {
@@ -1124,7 +1124,7 @@ async function fetchArtvinTrabzonEO(): Promise<OfficialChamberResult> {
           Referer: "https://www.trabzoneczaciodasi.org.tr/nobetci-eczaneler",
         },
         body: `tarih=${encodeURIComponent(todayDate)}&ilcesi=${dist.id}`,
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(3000),
       });
       if (!res.ok) return { dist, html: "" };
       return { dist, html: await res.text() };
@@ -1300,8 +1300,11 @@ export function hasOfficialChamberFetcher(citySlugOrName: string): boolean {
   return slug in CHAMBER_FETCHERS;
 }
 
+const inFlightChamberFetches = new Map<string, Promise<OfficialChamberResult | null>>();
+
 /**
  * Fetches live verified on-duty pharmacies directly from official Turkish Eczacı Odaları.
+ * Uses request coalescing and a 10-minute negative cache when an upstream chamber times out or blocks.
  */
 export async function getOfficialChamberPharmacies(
   citySlugOrName: string,
@@ -1312,13 +1315,42 @@ export async function getOfficialChamberPharmacies(
   if (!fetcher) return null;
 
   const cacheKey = `chamber:${citySlug}`;
+  const failKey = `chamber-fail:${citySlug}`;
   let data = getCache<OfficialChamberResult>(cacheKey);
   let wasCacheHit = true;
 
   if (!data) {
+    if (getCache<boolean>(failKey)) {
+      return null;
+    }
+
     wasCacheHit = false;
-    data = await fetcher();
-    setCache(cacheKey, data, getShortCacheExpiry(30));
+    let pending = inFlightChamberFetches.get(citySlug);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const fresh = await fetcher();
+          if (fresh && fresh.pharmacies.length > 0) {
+            setCache(cacheKey, fresh, getShortCacheExpiry(30));
+            return fresh;
+          }
+        } catch (err: any) {
+          console.warn(
+            `Official chamber fetch skipped (${citySlug}):`,
+            err?.message || err
+          );
+        }
+        // Short 10-min circuit-breaker so dead/blocked chamber hosts don't stall every request
+        setCache(failKey, true, new Date(Date.now() + 10 * 60 * 1000).toISOString());
+        return null;
+      })().finally(() => {
+        inFlightChamberFetches.delete(citySlug);
+      });
+      inFlightChamberFetches.set(citySlug, pending);
+    }
+
+    data = await pending;
+    if (!data) return null;
   }
 
   const districtSlug =

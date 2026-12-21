@@ -48,10 +48,15 @@ import { toast } from "sonner";
 import { AdRail, MobileAd, ProminentLanguageBar, TopBannerAd } from "@/components/SiteLayout";
 import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { useAdSense } from "@/lib/adsenseService";
-import { RealLeafletMap } from "@/components/RealLeafletMap";
 import { ShowPharmacistBanner } from "@/components/ShowPharmacistCard";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { updateMultilingualSEOMeta, useLanguage } from "@/lib/i18n";
+
+const RealLeafletMap = lazy(() =>
+  import("@/components/RealLeafletMap").then((m) => ({
+    default: m.RealLeafletMap,
+  }))
+);
 
 const PrintableDutyPosterModal = lazy(() =>
   import("@/components/PrintableDutyPosterModal").then((m) => ({
@@ -412,7 +417,7 @@ function PharmacyCard({
         {normPhone.isValid ? (
           <a
             className="w-full min-h-11 rounded-xl border border-red-200 bg-red-50/90 hover:bg-red-100 text-red-800 flex items-center justify-center gap-2 font-black text-sm sm:text-[15px] py-2.5 px-3 transition-colors tabular-nums text-center"
-            href={normPhone.telHref}
+            href={`tel:${normPhone.telHref}`}
             onClick={(event) => event.stopPropagation()}
             title={displayPhone}
           >
@@ -582,10 +587,13 @@ export default function Home() {
     lat: number,
     lng: number,
     fallbackCity?: string,
-    fromGps = false
+    fromGps = false,
+    silent = false
   ) => {
     const seq = ++fetchSeqRef.current;
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const result = await fetchNearestPharmaciesByCoordsAuto(lat, lng, 15);
       if (seq !== fetchSeqRef.current) return;
@@ -781,11 +789,13 @@ export default function Home() {
       const initialCoord = cachedLoc
         ? { lat: cachedLoc.latitude, lng: cachedLoc.longitude }
         : getDistrictCoordinates(initialArea.city, initialArea.district);
+      const hasPreloadedCards = Boolean(ssrInitial && ssrInitial.length > 0);
       fetchNearestLocationPharmacies(
         initialCoord.lat,
         initialCoord.lng,
         initialArea.city,
-        Boolean(cachedLoc)
+        Boolean(cachedLoc),
+        hasPreloadedCards
       );
 
       requestGlobalLocation().then((loc) => {
@@ -805,7 +815,13 @@ export default function Home() {
         const newDists = getLocalDistricts(detectedCity);
         setDistrictList(newDists);
         setDistrict(detectedDistrict);
-        fetchNearestLocationPharmacies(loc.latitude, loc.longitude, detectedCity, true);
+        fetchNearestLocationPharmacies(
+          loc.latitude,
+          loc.longitude,
+          detectedCity,
+          true,
+          hasPreloadedCards
+        );
       });
     }
 
@@ -933,17 +949,25 @@ export default function Home() {
                   : "clamp(195px, calc(100dvh - 385px), 340px)",
               }}
             >
-              <RealLeafletMap
-                pharmacies={activePharmacies}
-                selectedPharmacy={selectedPharmacy}
-                userLocation={userLocation}
-                onSelect={(idx) => {
-                  setSelectedPharmacy(idx);
-                  const el = document.getElementById(`pharmacy-card-${idx}`);
-                  if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-                }}
-                areaTitle={`${city} ${district !== "Tümü" ? district : ""}`}
-              />
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-400">
+                    Harita yükleniyor...
+                  </div>
+                }
+              >
+                <RealLeafletMap
+                  pharmacies={activePharmacies}
+                  selectedPharmacy={selectedPharmacy}
+                  userLocation={userLocation}
+                  onSelect={(idx) => {
+                    setSelectedPharmacy(idx);
+                    const el = document.getElementById(`pharmacy-card-${idx}`);
+                    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                  areaTitle={`${city} ${district !== "Tümü" ? district : ""}`}
+                />
+              </Suspense>
               <button
                 type="button"
                 onClick={() => setMapExpanded((prev) => !prev)}
@@ -1173,56 +1197,6 @@ export default function Home() {
               )}
             </div>
           </div>
-
-          {/* Veri Kaynağı, Türkiye Saati Güncellemesi & Hata Bildirimi */}
-          {(() => {
-            const trToday = getIstanbulDateIso();
-            const trShift = getDutyShiftDateIso();
-            const listDate = activeDayGroup?.date;
-            const isFreshDate = !listDate || listDate === trToday || listDate === trShift;
-            return (
-              <div className="mt-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/90 text-[11px] sm:text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span>
-                    <strong className="text-slate-900">Veri Kaynağı:</strong>{" "}
-                    {sourceMeta.url ? (
-                      <a
-                        href={sourceMeta.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline font-semibold text-slate-800 hover:text-red-700"
-                      >
-                        {sourceMeta.name}
-                      </a>
-                    ) : (
-                      <span className="font-semibold text-slate-800">{sourceMeta.name}</span>
-                    )}
-                  </span>
-                  {listDate && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-400">·</span>
-                      <span>
-                        <strong className="text-slate-900">Nöbet Tarihi:</strong>{" "}
-                        <span className="font-mono font-bold">{listDate}</span> (Türkiye Saati · 09:00 devri)
-                      </span>
-                    </>
-                  )}
-                  {!isFreshDate && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-bold">
-                      <AlertTriangle size={12} className="shrink-0" />
-                      Liste tarihi bugünün nöbet devriyle eşleşmiyor olabilir; yola çıkmadan önce telefonla teyit edin.
-                    </span>
-                  )}
-                </div>
-                <Link
-                  href="/iletisim"
-                  className="font-bold text-red-700 hover:underline whitespace-nowrap"
-                >
-                  Hatalı bilgi / veri hatası bildir →
-                </Link>
-              </div>
-            );
-          })()}
 
           {/* 15 Dilde "Eczacıya Göster" Anlık İletişim Kartı + Turist İlaç Rehberi */}
           <div className="mt-3 mb-2 space-y-2.5">
@@ -1647,6 +1621,61 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* Veri Kaynağı, Türkiye Saati Güncellemesi & Hata Bildirimi — Sayfa En Alt Bilgi Satırı */}
+      {(() => {
+        const trToday = getIstanbulDateIso();
+        const trShift = getDutyShiftDateIso();
+        const listDate = activeDayGroup?.date;
+        const isFreshDate = !listDate || listDate === trToday || listDate === trShift;
+        return (
+          <section className="py-3.5 bg-slate-50 border-t border-slate-200/80">
+            <div className="container max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  <strong className="font-semibold text-slate-700">Veri Kaynağı:</strong>{" "}
+                  {sourceMeta.url ? (
+                    <a
+                      href={sourceMeta.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline hover:text-red-700"
+                    >
+                      {sourceMeta.name}
+                    </a>
+                  ) : (
+                    <span>{sourceMeta.name}</span>
+                  )}
+                </span>
+                {listDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Nöbet Tarihi: <span className="font-mono font-semibold text-slate-700">{listDate}</span>{" "}
+                      (Türkiye Saati · 09:00 devri)
+                    </span>
+                  </>
+                )}
+                {!isFreshDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-700 font-semibold">
+                      Liste tarihi bugünün nöbet devriyle eşleşmiyor olabilir; yola çıkmadan önce telefonla teyit edin.
+                    </span>
+                  </>
+                )}
+              </div>
+              <Link
+                href="/iletisim"
+                className="font-semibold text-red-700 hover:underline whitespace-nowrap"
+              >
+                Hatalı bilgi / veri hatası bildir →
+              </Link>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* A4 Eczane Vitrin Çıktısı & PDF Modalı (Yalnızca Açıldığında Yüklenir) */}
       {posterOpen && (
         <Suspense fallback={null}>

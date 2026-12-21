@@ -104,6 +104,11 @@ function HospitalLeafletMap({
 
     return () => {
       resizeObserver.disconnect();
+      if (mapInstance.current) {
+        mapInstance.current.remove();
+        mapInstance.current = null;
+      }
+      markersRef.current = [];
     };
   }, []);
 
@@ -179,7 +184,7 @@ function HospitalLeafletMap({
         const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${fac.location.latitude},${fac.location.longitude}`;
         const normFacPhone = normalizeTurkishPhone(fac.phone);
         const popupCallBtn = normFacPhone.isValid
-          ? `<a href="${escapeHtml(normFacPhone.telHref)}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>`
+          ? `<a href="tel:${escapeHtml(normFacPhone.telHref)}" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">Ara</a>`
           : `<a href="tel:182" style="flex:1;text-align:center;background:#f3f4f6;color:#111827;padding:5px;border-radius:6px;font-size:11px;font-weight:bold;text-decoration:none;">182 MHRS</a>`;
         const popupContent = `
           <div style="font-family:sans-serif;padding:4px;min-width:185px;">

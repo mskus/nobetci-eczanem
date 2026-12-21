@@ -85,6 +85,12 @@ export function RealLeafletMap({
       clearTimeout(t2);
       clearTimeout(t3);
       resizeObserver.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+      markersRef.current = [];
+      userMarkerRef.current = null;
     };
   }, []);
 
@@ -223,7 +229,7 @@ export function RealLeafletMap({
 
       const normPhone = normalizeTurkishPhone(pharmacy.phone);
       const callAnchorHtml = normPhone.isValid
-        ? `<a href="${escapeHtml(normPhone.telHref)}" style="display: inline-block; background: #fdebec; color: #dc2626; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${escapeHtml(t.callBtn)}</a>`
+        ? `<a href="tel:${escapeHtml(normPhone.telHref)}" style="display: inline-block; background: #fdebec; color: #dc2626; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none;">${escapeHtml(t.callBtn)}</a>`
         : "";
 
       const popupHtml = `
