@@ -2,18 +2,7 @@
 
 **Resmî Web Sitesi:** [https://nobetcieczane.life/](https://nobetcieczane.life/)
 
-> **Nöbetçi Eczanem ([nobetcieczane.life](https://nobetcieczane.life/))**, Türkiye'nin **81 ili ve 973 ilçesinde** bugün açık olan nöbetçi eczaneleri canlı GPS haritası, doğrulanmış açık adres, konum tarifi ve tek tıkla telefon/yol tarifi ile sunan; **15 dilde** turist eczane & ilaç muadilleri rehberi, en yakın acil hastane bulucu ve ücretsiz sağlık araçları barındıran SEO odaklı web ve mobil (Android/PWA) sağlık bilgilendirme portalıdır.
-
----
-
-## GitHub Repo Hakkında (Kısa SEO Açıklaması)
-
-> **Önerilen GitHub "About / Description" Metni:**
-> `Türkiye 81 il ve 973 ilçede bugün açık nöbetçi eczaneler, GPS yakınlık haritası, 7/24 acil hastane ve 15 dilde eczane rehberi — https://nobetcieczane.life/`
->
-> **Önerilen GitHub "Website" Alanı:** `https://nobetcieczane.life/`
->
-> **Önerilen GitHub "Topics" Etiketleri:** `nobetci-eczane`, `turkiye`, `pharmacy-on-duty`, `eczane`, `saglik`, `gps-map`, `pwa`, `seo`, `yandex`, `react`, `typescript`, `android`
+> **Nöbetçi Eczanem ([nobetcieczane.life](https://nobetcieczane.life/))**, Türkiye'nin **81 ili ve 973 ilçesinde** bugün açık olan nöbetçi eczaneleri canlı GPS haritası, doğrulanmış açık adres, konum tarifi ve tek tıkla telefon/yol tarifi ile sunan; **15 dilde** turist eczane & ilaç muadilleri rehberi, en yakın acil hastane bulucu ve ücretsiz sağlık araçları barındıran web ve mobil (Android/PWA) sağlık bilgilendirme portalıdır.
 
 ---
 
