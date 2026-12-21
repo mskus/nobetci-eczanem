@@ -5,6 +5,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./lib/i18n";
 import { trackPageView } from "./lib/analyticsTracker";
+import { syncAdMobBannerForRoute } from "./lib/admobService";
 import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
@@ -36,6 +37,7 @@ function RouteAnalyticsListener() {
   const [location] = useLocation();
   useEffect(() => {
     trackPageView(location);
+    syncAdMobBannerForRoute(location).catch(() => {});
   }, [location]);
   return null;
 }
@@ -134,8 +136,10 @@ function Router() {
             <Route path="/iletisim" component={Contact} />
             <Route path="/hakkimizda" component={About} />
             <Route path="/gizlilik-politikasi" component={PrivacyPolicy} />
+            <Route path="/privacy-policy" component={PrivacyPolicy} />
             <Route path="/cerez-politikasi" component={CookiePolicy} />
             <Route path="/kullanim-kosullari" component={TermsOfUse} />
+            <Route path="/terms" component={TermsOfUse} />
             <Route path="/sss" component={FaqPage} />
             <Route path="/yonetim-kapisi-2026" component={AdminPanel} />
             <Route path="/admin" component={AdminPanel} />

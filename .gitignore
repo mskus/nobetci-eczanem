@@ -118,3 +118,19 @@ server/data/
 server/data/adsense_config.json
 server/uploads/
 server/data/analytics.json
+
+# Android / Google Play signing secrets & build outputs
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+
+
+# Heavy Play Store generated PNGs (distributed via GitHub Release ZIP & regenerated via scripts/)
+play-store-assets/metadata/android/**/images/

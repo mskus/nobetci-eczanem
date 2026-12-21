@@ -1,0 +1,1 @@
+v1.2.0: Expanded to 15 languages, improved map performance, live website auto-sync, and Google UMP privacy consent controls.

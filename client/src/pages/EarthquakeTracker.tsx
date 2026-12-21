@@ -75,7 +75,8 @@ export default function EarthquakeTracker() {
         end: endStr,
       });
 
-      const res = await fetch(`/api/afad/earthquakes?${query.toString()}`);
+      const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+      const res = await fetch(`${apiBase}/api/afad/earthquakes?${query.toString()}`);
       const json = await res.json();
 
       if (json.success && Array.isArray(json.data)) {

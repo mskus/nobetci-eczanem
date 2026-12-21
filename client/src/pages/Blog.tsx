@@ -213,7 +213,8 @@ export default function Blog() {
         });
         if (debouncedQuery) params.set("q", debouncedQuery);
 
-        const res = await fetch(`/api/medicines?${params.toString()}`, {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+        const res = await fetch(`${apiBase}/api/medicines?${params.toString()}`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);

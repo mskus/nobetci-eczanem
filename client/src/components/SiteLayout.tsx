@@ -26,6 +26,12 @@ import { useMobileDownloads, type DownloadActionItem } from "@/lib/mobileDownloa
 import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { SUPPORTED_LANGUAGES, useLanguage } from "@/lib/i18n";
 import { OfflineIndicator, PWAInstallButton } from "@/components/PWAInstallControls";
+import {
+  isNativeApp,
+  openExternalUrl,
+  subscribeNativeUpdate,
+  type NativeUpdateInfo,
+} from "@/lib/nativeAndroid";
 
 type SiteLayoutProps = {
   children: React.ReactNode;
@@ -124,11 +130,20 @@ export function ProminentLanguageBar({ compact = false }: { compact?: boolean })
 export default function SiteLayout({ children }: SiteLayoutProps) {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const { t } = useLanguage();
 
   useEffect(() => {
     setMobileOpen(false);
   }, [location]);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    return subscribeNativeUpdate((info) => {
+      setNativeUpdate(info);
+    });
+  }, []);
 
   return (
     <div className="site-shell">
@@ -333,15 +348,57 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
               <Link
                 href="/veri-kaynaklari"
                 onClick={() => setMobileOpen(false)}
-                className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center gap-2 font-bold text-xs text-indigo-900 col-span-2"
+                className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center gap-2 font-bold text-xs text-indigo-900"
               >
                 <ShieldCheck size={15} className="text-indigo-600 shrink-0" />
                 <span className="truncate">10. {t.navTokenData}</span>
+              </Link>
+
+              <Link
+                href="/gizlilik-politikasi"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center gap-2 font-bold text-xs text-emerald-900"
+              >
+                <ShieldCheck size={15} className="text-emerald-600 shrink-0" />
+                <span className="truncate">11. Gizlilik & Yasal</span>
               </Link>
             </div>
           </nav>
         )}
       </header>
+
+      {nativeUpdate && !updateDismissed && (
+        <div
+          role="status"
+          className="bg-emerald-700 text-white px-3 py-2 text-xs flex items-center justify-between gap-2 shadow-sm"
+        >
+          <div className="min-w-0 flex-1">
+            <span className="font-black">Yeni sürüm v{nativeUpdate.latestVersion} hazır!</span>
+            {nativeUpdate.releaseNotes && (
+              <span className="ml-1.5 text-emerald-100 truncate inline">
+                {nativeUpdate.releaseNotes}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openExternalUrl(nativeUpdate.updateUrl)}
+              className="bg-white text-emerald-800 font-black px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+            >
+              Güncelle
+            </button>
+            <button
+              type="button"
+              aria-label="Güncelleme uyarısını kapat"
+              onClick={() => setUpdateDismissed(true)}
+              className="p-1 text-emerald-100 hover:text-white cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="pb-20 lg:pb-0">{children}</div>
 
@@ -497,7 +554,7 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
             <span>
-              © 2026 Nöbetçi Eczanem · 6197 Sayılı Kanun ve TEB Esaslarına Uygun Bilgilendirme Portalı
+              © 2026 Nöbetçi Eczanem · Bağımsız Sağlık Bilgilendirme Portalı (Resmi Kamu Uygulaması Değildir)
             </span>
             <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
               <Link href="/hakkimizda" className="hover:text-gray-300 underline">
@@ -528,6 +585,7 @@ export default function SiteLayout({ children }: SiteLayoutProps) {
 
 export function TopBannerAd() {
   const adConfig = useAdSense();
+  if (isNativeApp()) return null;
   const isAdSenseActive =
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&
@@ -699,6 +757,7 @@ export function AdRail({ side }: { side: "left" | "right" }) {
 export function MobileAd() {
   const adConfig = useAdSense();
   const { data: mobileData, items: downloadItems } = useMobileDownloads();
+  if (isNativeApp()) return null;
   const isAdSenseActive =
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&

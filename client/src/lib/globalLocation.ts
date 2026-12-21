@@ -1,3 +1,5 @@
+import { getNativeLocation, isNativeApp } from "./nativeAndroid";
+
 export interface UserLocation {
   latitude: number;
   longitude: number;
@@ -93,6 +95,26 @@ export function requestGlobalLocation(
 
   // If a location request is already in progress, reuse the existing promise to avoid browser errors
   if (inFlightPromise) {
+    return inFlightPromise;
+  }
+
+  // On native Android/iOS (Capacitor), use native runtime permission & GPS plugin
+  if (isNativeApp()) {
+    inFlightPromise = getNativeLocation()
+      .then((loc) => {
+        inFlightPromise = null;
+        if (loc) {
+          setCachedUserLocation(loc);
+          return loc;
+        }
+        clearCachedUserLocation();
+        return null;
+      })
+      .catch(() => {
+        inFlightPromise = null;
+        clearCachedUserLocation();
+        return null;
+      });
     return inFlightPromise;
   }
 

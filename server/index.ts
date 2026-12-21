@@ -252,12 +252,13 @@ async function startServer() {
     res.type("text/plain; charset=utf-8").send(INDEXNOW_KEY);
   });
 
-  // AdSense: Dynamic /ads.txt for Google AdSense publisher verification
-  app.get("/ads.txt", async (_req, res) => {
+  // AdSense & AdMob: Dynamic /ads.txt & /app-ads.txt for Google publisher verification
+  app.get(["/ads.txt", "/app-ads.txt"], async (_req, res) => {
     await ensureFirestoreHydrated();
     const content = buildAdsTxtContent();
+    const fallbackLine = "google.com, pub-7609934234911329, DIRECT, f08c47fec0942fa0";
     res.setHeader("Cache-Control", "public, max-age=300");
-    res.type("text/plain; charset=utf-8").send(content ? `${content}\n` : "# ads.txt - Henuz Google AdSense Yayinci Kimligi tanimlanmadi\n");
+    res.type("text/plain; charset=utf-8").send(`${content || fallbackLine}\n`);
   });
 
   // SEO: robots.txt (Google, Mediapartners-Google, Bing & Yandex optimized)

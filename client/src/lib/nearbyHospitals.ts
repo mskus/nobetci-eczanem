@@ -1,6 +1,8 @@
 import type { HealthFacility, FacilityType } from "./healthFacilityData";
 import { findNearestCityAndDistrict } from "./turkeyGeoData";
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
 type OsmElement = {
   type: string;
   id: number;
@@ -33,7 +35,7 @@ export async function getNearbyHospitals(
     if (cityHint) params.set("city", cityHint);
     if (districtHint && districtHint !== "Tümü") params.set("district", districtHint);
 
-    const apiRes = await fetch(`/api/hospitals?${params.toString()}`, {
+    const apiRes = await fetch(`${API_BASE_URL}/api/hospitals?${params.toString()}`, {
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(13000)])
         : AbortSignal.timeout(13000),

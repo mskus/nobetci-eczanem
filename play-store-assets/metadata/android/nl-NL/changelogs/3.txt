@@ -1,0 +1,1 @@
+v1.2.0: 15 talen ondersteuning, snellere kaart, automatische live-sync en Google UMP privacy-instellingen.

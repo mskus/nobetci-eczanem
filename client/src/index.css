@@ -246,4 +246,21 @@ select { appearance: none; min-height: 42px; width: 100%; border: 1px solid #cfc
   }
 }
 
+/* Native Android (Capacitor / Android 15-16 Edge-to-Edge + AdMob Zero-Overlap Banner Offset) */
+:root {
+  --native-ad-banner-height: 0px;
+}
+.native-android-app .site-header {
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(68px + env(safe-area-inset-top, 0px));
+}
+.native-android-app nav[aria-label="Mobil alt navigasyon"] {
+  bottom: var(--native-ad-banner-height, 0px);
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.native-android-app .site-footer {
+  padding-bottom: calc(5.5rem + var(--native-ad-banner-height, 0px) + env(safe-area-inset-bottom, 0px));
+}
+
+
 

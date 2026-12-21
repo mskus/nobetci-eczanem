@@ -1,0 +1,1 @@
+v1.2.0: Suport pentru 15 limbi, hartă optimizată, sincronizare live și gestionare consimțământ Google UMP.

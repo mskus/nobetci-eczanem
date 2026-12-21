@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "life.nobetcieczane.app",
+      "sha256_cert_fingerprints": [
+        "BB:65:9D:AD:BA:0F:B7:45:63:9D:D6:71:E8:06:2F:46:81:4B:D8:79:1F:41:12:59:F7:3C:F1:63:37:09:0A:F8"
+      ]
+    }
+  }
+]

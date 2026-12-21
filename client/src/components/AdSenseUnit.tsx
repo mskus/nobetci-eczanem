@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isNativeApp } from "@/lib/nativeAndroid";
 
 declare global {
   interface Window {
@@ -18,6 +19,7 @@ interface AdSenseUnitProps {
 /**
  * Real Google AdSense unit component that mounts <ins class="adsbygoogle">
  * and safely invokes adsbygoogle.push({}) exactly once per unit instance.
+ * Automatically disabled inside native Android/iOS apps (which use Google AdMob SDK).
  */
 export function AdSenseUnit({
   publisherId,
@@ -29,12 +31,14 @@ export function AdSenseUnit({
 }: AdSenseUnitProps) {
   const insRef = useRef<HTMLModElement | null>(null);
   const pushedKeyRef = useRef<string>("");
+  const native = isNativeApp();
 
   const cleanPub = publisherId.trim();
   const cleanSlot = slotId.replace(/\D/g, "");
   const unitKey = `${cleanPub}:${cleanSlot}:${format}`;
 
   useEffect(() => {
+    if (native) return;
     if (!cleanPub || !cleanSlot || !insRef.current) return;
     if (pushedKeyRef.current === unitKey) return;
 
@@ -44,9 +48,9 @@ export function AdSenseUnit({
     } catch {
       // AdSense script may still be loading or blocked by user adblocker
     }
-  }, [cleanPub, cleanSlot, unitKey]);
+  }, [cleanPub, cleanSlot, unitKey, native]);
 
-  if (!cleanPub || !cleanSlot) return null;
+  if (native || !cleanPub || !cleanSlot) return null;
 
   return (
     <div
