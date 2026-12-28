@@ -1,0 +1,1 @@
+v1.3.0: Fehlerbehebungen und Leistungsoptimierung, schnellerer Start, Google AdMob & UMP Datenschutzeinstellungen, werbefreie Notfall-Seiten und neue Screenshots in 15 Sprachen.

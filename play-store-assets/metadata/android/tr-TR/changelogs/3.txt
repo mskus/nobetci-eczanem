@@ -1,0 +1,1 @@
+v1.2.0: 15 dil desteği, Google AdMob & UMP gizlilik tercihi yönetimi, gelişmiş harita performansı ve canlı site senkronizasyonu eklendi.

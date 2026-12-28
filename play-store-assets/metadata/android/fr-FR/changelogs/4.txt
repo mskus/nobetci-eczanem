@@ -1,0 +1,1 @@
+v1.3.0 : Corrections et optimisation des performances, gestion Google AdMob & UMP, pages d'urgence sans publicité et visuels actualisés en 15 langues.

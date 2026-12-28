@@ -1,0 +1,1 @@
+v1.2.0: 15 Sprachen, verbesserte Kartenleistung, automatische Live-Synchronisierung und Google UMP Datenschutzverwaltung.

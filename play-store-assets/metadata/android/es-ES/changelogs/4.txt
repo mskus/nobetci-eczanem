@@ -1,0 +1,1 @@
+v1.3.0: Correcciones y optimización de velocidad, Google AdMob y UMP, pantallas de emergencia sin anuncios e imágenes renovadas en 15 idiomas.

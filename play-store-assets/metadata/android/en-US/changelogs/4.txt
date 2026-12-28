@@ -1,0 +1,1 @@
+v1.3.0: Bug fixes and bundle optimizations for faster launch, remote AdMob & Google UMP consent controls, ad-free emergency screens, and refreshed 15-language store visuals.

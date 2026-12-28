@@ -1,0 +1,1 @@
+v1.3.0: Bugfixes en snelheidsoptimalisatie, Google AdMob & UMP privacybeheer, reclamevrije noodschermen en vernieuwde screenshots in 15 talen.
