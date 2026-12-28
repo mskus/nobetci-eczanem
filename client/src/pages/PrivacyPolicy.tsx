@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { PageIntro } from "@/components/SiteLayout";
 import { isNativeApp } from "@/lib/nativeAndroid";
-import { openAdPrivacyOptions } from "@/lib/admobService";
+import { getAdMobDiagnostics, openAdPrivacyOptions } from "@/lib/admobService";
 
 export default function PrivacyPolicy() {
   const [consentMessage, setConsentMessage] = useState<string>("");
@@ -122,7 +122,7 @@ export default function PrivacyPolicy() {
               üzerinden üçüncü taraf tedarikçi tercihlerinizi yönetebilirsiniz.
             </p>
             {isNativeApp() && (
-              <div className="pt-2">
+              <div className="pt-2 space-y-2">
                 <button
                   type="button"
                   onClick={handleManageAdConsent}
@@ -130,8 +130,17 @@ export default function PrivacyPolicy() {
                 >
                   Reklam Gizlilik Tercihlerini Yönet (Google UMP)
                 </button>
+                {(() => {
+                  const diag = getAdMobDiagnostics();
+                  return (
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      Reklam Durumu: {diag.enabled ? "Aktif" : "Kapalı"} · Mod:{" "}
+                      {diag.testMode ? "Test" : "Canlı"} · Onay: {diag.consentStatus}
+                    </p>
+                  );
+                })()}
                 {consentMessage && (
-                  <p className="text-xs text-slate-600 mt-2">{consentMessage}</p>
+                  <p className="text-xs text-slate-600 mt-1">{consentMessage}</p>
                 )}
               </div>
             )}

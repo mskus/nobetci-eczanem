@@ -44,6 +44,9 @@ import {
   getAdSenseConfig,
   getAdSensePersistenceSource,
   saveAdSenseConfig,
+  getAdMobConfig,
+  getPublicAdMobConfig,
+  saveAdMobConfig,
   buildAdsTxtContent,
   extractSafeVerificationMetaTags,
   getContactMessages,
@@ -2026,6 +2029,39 @@ async function startServer() {
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 22c. Android Google AdMob: Public remote config for Capacitor app
+  app.get(["/api/mobile/v1/ads", "/api/mobile/ads"], (_req, res) => {
+    try {
+      res.setHeader("Cache-Control", "public, max-age=120");
+      res.json({ success: true, data: getPublicAdMobConfig() });
+    } catch (err: any) {
+      console.error("AdMob public read error:", err?.message || err);
+      res.status(500).json({ success: false, error: "AdMob ayarları okunamadı." });
+    }
+  });
+
+  // 22d. Android Google AdMob: Admin read & update config (protected, bumps mobile config revision)
+  app.get("/api/admin/admob", requireAdminAuth, (_req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, data: getAdMobConfig() });
+    } catch (err: any) {
+      console.error("AdMob admin read error:", err?.message || err);
+      res.status(500).json({ success: false, error: "AdMob ayarları okunamadı." });
+    }
+  });
+
+  app.post("/api/admin/admob", requireAdminAuth, async (req, res) => {
+    try {
+      const updated = saveAdMobConfig(req.body || {});
+      await bumpMobileRevision("admob-config-updated", ["config"]).catch(() => {});
+      res.json({ success: true, data: updated, publicData: getPublicAdMobConfig() });
+    } catch (err: any) {
+      console.error("AdMob save error:", err?.message || err);
+      res.status(500).json({ success: false, error: "AdMob ayarları kaydedilemedi." });
     }
   });
 

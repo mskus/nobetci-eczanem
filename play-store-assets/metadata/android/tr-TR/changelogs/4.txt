@@ -1,0 +1,1 @@
+v1.3.0: Hata ayıklama ve performans optimizasyonu, daha hızlı açılış, uzaktan yönetilebilir Google AdMob & UMP onay sistemi, acil ekranlarda reklamsız koruma ve 15 dilde yenilenmiş mağaza görselleri eklendi.

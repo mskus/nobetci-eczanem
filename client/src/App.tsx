@@ -5,7 +5,10 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./lib/i18n";
 import { trackPageView } from "./lib/analyticsTracker";
-import { syncAdMobBannerForRoute } from "./lib/admobService";
+import {
+  maybeShowInterstitialOnRouteChange,
+  syncAdMobBannerForRoute,
+} from "./lib/admobService";
 import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
@@ -38,6 +41,7 @@ function RouteAnalyticsListener() {
   useEffect(() => {
     trackPageView(location);
     syncAdMobBannerForRoute(location).catch(() => {});
+    maybeShowInterstitialOnRouteChange(location).catch(() => {});
   }, [location]);
   return null;
 }

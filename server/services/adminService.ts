@@ -563,9 +563,17 @@ export function getPublicAdSenseSsrPayload(cfg?: AdSenseConfig) {
  */
 export function buildAdsTxtContent(cfg?: AdSenseConfig): string {
   const config = cfg || getAdSenseConfig();
-  const pubId =
+  let pubId =
     normalizeAdSensePublisherId(config.publisherId) ||
     normalizeAdSensePublisherId(config.headerScripts);
+
+  if (!pubId) {
+    const admob = getAdMobConfig();
+    const admobMatch = admob.androidAppId.match(/ca-app-(pub-\d{10,20})/i);
+    if (admobMatch) {
+      pubId = `ca-${admobMatch[1].toLowerCase()}`;
+    }
+  }
 
   const lines: string[] = [];
   if (pubId) {
@@ -695,6 +703,157 @@ export function saveAdSenseConfig(config: Partial<AdSenseConfig>): AdSenseConfig
     },
   };
   saveFile("adsense_config.json", updated);
+  return updated;
+}
+
+// --- 2b. Android Google AdMob Remote Configuration (kept separate from Firestore adsense_config schema) ---
+export interface AdMobConfig {
+  enabled: boolean;
+  androidAppId: string;
+  androidBannerId: string;
+  androidInterstitialId: string;
+  interstitialEnabled: boolean;
+  interstitialCooldownSec: number;
+  testMode: boolean;
+  updatedAt: string;
+}
+
+const ADMOB_APP_ID_REGEX = /^ca-app-pub-\d{10,20}~\d{6,20}$/;
+const ADMOB_UNIT_ID_REGEX = /^ca-app-pub-\d{10,20}\/\d{6,20}$/;
+const DEFAULT_PUBLISHER_BARE_ID = "pub-7609934234911329";
+
+export function normalizeAdMobAppId(raw?: string): string {
+  const s = String(raw || "").trim();
+  return ADMOB_APP_ID_REGEX.test(s) ? s : "";
+}
+
+export function normalizeAdMobUnitId(raw?: string): string {
+  const s = String(raw || "").trim();
+  return ADMOB_UNIT_ID_REGEX.test(s) ? s : "";
+}
+
+function clampCooldownSec(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 240;
+  return Math.max(120, Math.min(1800, Math.round(num)));
+}
+
+function parseOptionalBool(raw: unknown): boolean | undefined {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (clean === "true" || clean === "1") return true;
+    if (clean === "false" || clean === "0") return false;
+  }
+  return undefined;
+}
+
+function getEnvAdMobDefaults(): AdMobConfig {
+  const androidAppId = normalizeAdMobAppId(process.env.ADMOB_ANDROID_APP_ID);
+  const androidBannerId = normalizeAdMobUnitId(process.env.ADMOB_ANDROID_BANNER_ID);
+  const androidInterstitialId = normalizeAdMobUnitId(process.env.ADMOB_ANDROID_INTERSTITIAL_ID);
+  const envEnabled = parseOptionalBool(process.env.ADMOB_ENABLED);
+  const envInterstitial = parseOptionalBool(process.env.ADMOB_INTERSTITIAL_ENABLED);
+  const envTestMode = parseOptionalBool(process.env.ADMOB_TEST_MODE);
+
+  return {
+    enabled: envEnabled ?? true,
+    androidAppId,
+    androidBannerId,
+    androidInterstitialId,
+    interstitialEnabled: envInterstitial ?? false,
+    interstitialCooldownSec: clampCooldownSec(process.env.ADMOB_INTERSTITIAL_COOLDOWN_SEC),
+    testMode: envTestMode ?? !androidBannerId,
+    updatedAt: "",
+  };
+}
+
+export function getAdMobConfig(): AdMobConfig {
+  const envDefaults = getEnvAdMobDefaults();
+  const raw = ensureFile<Partial<AdMobConfig> | null>("admob_config.json", null);
+  const hasDisk = raw !== null && typeof raw === "object";
+
+  const androidAppId =
+    (hasDisk ? normalizeAdMobAppId(raw.androidAppId) : "") || envDefaults.androidAppId;
+  const androidBannerId =
+    (hasDisk ? normalizeAdMobUnitId(raw.androidBannerId) : "") || envDefaults.androidBannerId;
+  const androidInterstitialId =
+    (hasDisk ? normalizeAdMobUnitId(raw.androidInterstitialId) : "") ||
+    envDefaults.androidInterstitialId;
+
+  const rawTestMode = hasDisk && raw.testMode !== undefined ? Boolean(raw.testMode) : envDefaults.testMode;
+
+  return {
+    enabled: hasDisk && raw.enabled !== undefined ? Boolean(raw.enabled) : envDefaults.enabled,
+    androidAppId,
+    androidBannerId,
+    androidInterstitialId,
+    interstitialEnabled:
+      hasDisk && raw.interstitialEnabled !== undefined
+        ? Boolean(raw.interstitialEnabled)
+        : envDefaults.interstitialEnabled,
+    interstitialCooldownSec: clampCooldownSec(
+      hasDisk && raw.interstitialCooldownSec !== undefined
+        ? raw.interstitialCooldownSec
+        : envDefaults.interstitialCooldownSec
+    ),
+    testMode: !androidBannerId ? true : rawTestMode,
+    updatedAt: hasDisk && typeof raw.updatedAt === "string" ? raw.updatedAt : envDefaults.updatedAt,
+  };
+}
+
+export function getPublicAdMobConfig() {
+  const cfg = getAdMobConfig();
+  const adsensePub = normalizeAdSensePublisherId(getAdSenseConfig().publisherId).replace(/^ca-/i, "");
+  const appIdMatch = cfg.androidAppId.match(/ca-app-(pub-\d{10,20})/i);
+  const publisherId = adsensePub || (appIdMatch ? appIdMatch[1].toLowerCase() : DEFAULT_PUBLISHER_BARE_ID);
+
+  return {
+    enabled: cfg.enabled,
+    androidBannerId: cfg.androidBannerId,
+    androidInterstitialId: cfg.androidInterstitialId,
+    interstitialEnabled: cfg.interstitialEnabled,
+    interstitialCooldownSec: cfg.interstitialCooldownSec,
+    testMode: cfg.testMode,
+    publisherId,
+    appAdsTxtUrl: "https://nobetcieczane.life/app-ads.txt",
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+export function saveAdMobConfig(input: Partial<AdMobConfig>): AdMobConfig {
+  const current = getAdMobConfig();
+  const androidAppId =
+    input.androidAppId !== undefined ? normalizeAdMobAppId(input.androidAppId) : current.androidAppId;
+  const androidBannerId =
+    input.androidBannerId !== undefined
+      ? normalizeAdMobUnitId(input.androidBannerId)
+      : current.androidBannerId;
+  const androidInterstitialId =
+    input.androidInterstitialId !== undefined
+      ? normalizeAdMobUnitId(input.androidInterstitialId)
+      : current.androidInterstitialId;
+  const nextTestMode =
+    input.testMode !== undefined ? Boolean(input.testMode) : current.testMode;
+
+  const updated: AdMobConfig = {
+    enabled: input.enabled !== undefined ? Boolean(input.enabled) : current.enabled,
+    androidAppId,
+    androidBannerId,
+    androidInterstitialId,
+    interstitialEnabled:
+      input.interstitialEnabled !== undefined
+        ? Boolean(input.interstitialEnabled)
+        : current.interstitialEnabled,
+    interstitialCooldownSec:
+      input.interstitialCooldownSec !== undefined
+        ? clampCooldownSec(input.interstitialCooldownSec)
+        : current.interstitialCooldownSec,
+    testMode: !androidBannerId ? true : nextTestMode,
+    updatedAt: new Date().toISOString(),
+  };
+
+  saveFile("admob_config.json", updated);
   return updated;
 }
 

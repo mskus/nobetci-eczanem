@@ -9,7 +9,7 @@ import {
 import { PAINKILLER_GUIDE } from "../../client/src/lib/painkillerData.js";
 import { TITCK_ALERTS } from "../../client/src/lib/titckAlertsData.js";
 import { getOnlineMedicinesCatalog } from "./medicineApi.js";
-import { getMobileAppConfig } from "./adminService.js";
+import { getMobileAppConfig, getPublicAdMobConfig } from "./adminService.js";
 
 export type MobileSyncModule = "cities" | "pharmacies" | "hospitals" | "medicines" | "guides" | "config";
 
@@ -183,6 +183,7 @@ function buildRemoteConfigObject() {
     featureFlags: MOBILE_FEATURE_FLAGS,
     navigation: MOBILE_NAVIGATION,
     emergencyContacts: MOBILE_EMERGENCY_CONTACTS,
+    ads: getPublicAdMobConfig(),
     revision: manualRevisionCounter,
   };
 }

@@ -48,6 +48,7 @@ import { toast } from "sonner";
 import { AdRail, MobileAd, ProminentLanguageBar, TopBannerAd } from "@/components/SiteLayout";
 import { AdSenseUnit } from "@/components/AdSenseUnit";
 import { useAdSense } from "@/lib/adsenseService";
+import { isNativeApp } from "@/lib/nativeAndroid";
 import { ShowPharmacistBanner } from "@/components/ShowPharmacistCard";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { updateMultilingualSEOMeta, useLanguage } from "@/lib/i18n";
@@ -160,6 +161,7 @@ function InlineListAd({ index }: { index: number }) {
   const adConfig = useAdSense();
   const [adStatus, setAdStatus] = useState<"idle" | "filled" | "unfilled">("idle");
   const isInlineAdSenseActive =
+    !isNativeApp() &&
     adConfig.adsenseEnabled &&
     Boolean(adConfig.publisherId) &&
     adConfig.slots.inlineList.enabled &&

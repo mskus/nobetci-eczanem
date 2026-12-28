@@ -234,6 +234,27 @@ export default function AdminPanel() {
     persistenceSource?: "env" | "firestore_or_runtime" | "unconfigured";
   } | null>(null);
 
+  // Android Google AdMob State (separate from Firestore adsense_config schema)
+  const [admobConfig, setAdmobConfig] = useState<{
+    enabled: boolean;
+    androidAppId: string;
+    androidBannerId: string;
+    androidInterstitialId: string;
+    interstitialEnabled: boolean;
+    interstitialCooldownSec: number;
+    testMode: boolean;
+    updatedAt?: string;
+  }>({
+    enabled: true,
+    androidAppId: "",
+    androidBannerId: "",
+    androidInterstitialId: "",
+    interstitialEnabled: false,
+    interstitialCooldownSec: 240,
+    testMode: true,
+  });
+  const [savingAdMob, setSavingAdMob] = useState(false);
+
   // Mobile App Distribution State
   const [mobileConfig, setMobileConfig] = useState<MobileAppDistributionConfig>(EMPTY_MOBILE_CONFIG);
   const [mobileLoading, setMobileLoading] = useState(false);
@@ -800,15 +821,75 @@ export default function AdminPanel() {
     }
   }, [authToken, adminFetch]);
 
+  const loadAdMob = useCallback(async () => {
+    try {
+      const res = await adminFetch("/api/admin/admob");
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          setAdmobConfig({
+            enabled: Boolean(json.data.enabled),
+            androidAppId: String(json.data.androidAppId || ""),
+            androidBannerId: String(json.data.androidBannerId || ""),
+            androidInterstitialId: String(json.data.androidInterstitialId || ""),
+            interstitialEnabled: Boolean(json.data.interstitialEnabled),
+            interstitialCooldownSec: Number(json.data.interstitialCooldownSec) || 240,
+            testMode: Boolean(json.data.testMode),
+            updatedAt: String(json.data.updatedAt || ""),
+          });
+        }
+      }
+    } catch {
+      // handled gracefully when API unavailable
+    }
+  }, [adminFetch]);
+
+  const handleSaveAdMob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAdMob(true);
+    try {
+      const res = await adminFetch("/api/admin/admob", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(admobConfig),
+      });
+      const json = await res.json();
+      if (res.ok && json?.success && json?.data) {
+        setAdmobConfig(json.data);
+        toast.success("Android AdMob ayarları kaydedildi ve mobil senkronizasyon tetiklendi.");
+      } else {
+        toast.error(json?.error || "AdMob ayarları kaydedilemedi.");
+      }
+    } catch {
+      toast.error("Sunucuya ulaşılamadı. AdMob ayarları kaydedilemedi.");
+    } finally {
+      setSavingAdMob(false);
+    }
+  };
+
+  const buildAdMobBuildSnippet = () => {
+    const appId = admobConfig.androidAppId || "ca-app-pub-7609934234911329~YYYYYYYYYY";
+    const bannerId = admobConfig.androidBannerId || "ca-app-pub-7609934234911329/ZZZZZZZZZZ";
+    const interstitialId = admobConfig.androidInterstitialId || "ca-app-pub-7609934234911329/WWWWWWWWWW";
+    return [
+      `ADMOB_ANDROID_APP_ID="${appId}" \\`,
+      `VITE_ADMOB_BANNER_ID="${bannerId}" \\`,
+      `VITE_ADMOB_INTERSTITIAL_ID="${interstitialId}" \\`,
+      `VITE_ADMOB_TEST_MODE="${admobConfig.testMode ? "true" : "false"}" \\`,
+      `npm run android:release`,
+    ].join("\n");
+  };
+
   useEffect(() => {
     if (isAuthenticated) {
       loadAnalytics();
       loadMessages();
       loadAdSense();
       loadAdSenseVerify();
+      loadAdMob();
       loadMobileConfig();
     }
-  }, [isAuthenticated, authReady, isFirebaseAdmin, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadMobileConfig]);
+  }, [isAuthenticated, authReady, isFirebaseAdmin, loadAnalytics, loadMessages, loadAdSense, loadAdSenseVerify, loadAdMob, loadMobileConfig]);
 
   // Smart Publisher ID input: extracts ca-pub-XXXX even from full <script>/<meta> tags & auto-enables ads on first setup
   const handlePublisherIdChange = (rawVal: string) => {
@@ -2163,6 +2244,7 @@ export default function AdminPanel() {
 
         {/* 4. SEKME: GOOGLE ADSENSE VE REKLAM YÖNETİMİ */}
         {activeTab === "adsense" && (
+          <>
           <form onSubmit={handleSaveAdSense} className="space-y-6">
             {isFirebaseAdmin ? (
               <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
@@ -2528,6 +2610,146 @@ export default function AdminPanel() {
               </button>
             </div>
           </form>
+
+          <form
+            onSubmit={handleSaveAdMob}
+            className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5 mt-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-black text-slate-900 text-base">
+                  Android Google AdMob (Mobil Uygulama Reklamları)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Bu ayarlar <code>/api/mobile/v1/ads</code> üzerinden Android uygulamasına canlı aktarılır (acil hastane, ilk yardım ve deprem ekranlarında reklam otomatik kapalıdır).
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer bg-slate-100 px-3 py-2 rounded-xl">
+                <input
+                  type="checkbox"
+                  checked={admobConfig.enabled}
+                  onChange={(e) => setAdmobConfig({ ...admobConfig, enabled: e.target.checked })}
+                  className="w-4 h-4 rounded text-red-600 cursor-pointer"
+                />
+                <span>AdMob Aktif</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Android App ID (<code>~</code> işaretli)
+                </label>
+                <input
+                  type="text"
+                  value={admobConfig.androidAppId}
+                  onChange={(e) => setAdmobConfig({ ...admobConfig, androidAppId: e.target.value })}
+                  placeholder="ca-app-pub-7609934234911329~YYYYYYYYYY"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Banner Ad Unit ID (<code>/</code> işaretli)
+                </label>
+                <input
+                  type="text"
+                  value={admobConfig.androidBannerId}
+                  onChange={(e) => setAdmobConfig({ ...admobConfig, androidBannerId: e.target.value })}
+                  placeholder="ca-app-pub-7609934234911329/ZZZZZZZZZZ"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Interstitial Ad Unit ID (Opsiyonel)
+                </label>
+                <input
+                  type="text"
+                  value={admobConfig.androidInterstitialId}
+                  onChange={(e) =>
+                    setAdmobConfig({ ...admobConfig, androidInterstitialId: e.target.value })
+                  }
+                  placeholder="ca-app-pub-7609934234911329/WWWWWWWWWW"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Geçiş Reklamı Bekleme Süresi (120–1800 sn)
+                </label>
+                <input
+                  type="number"
+                  min={120}
+                  max={1800}
+                  value={admobConfig.interstitialCooldownSec}
+                  onChange={(e) =>
+                    setAdmobConfig({
+                      ...admobConfig,
+                      interstitialCooldownSec: Math.max(120, Math.min(1800, Number(e.target.value) || 240)),
+                    })
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs font-bold text-slate-800">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={admobConfig.interstitialEnabled}
+                  onChange={(e) =>
+                    setAdmobConfig({ ...admobConfig, interstitialEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 rounded text-red-600 cursor-pointer"
+                />
+                <span>Geçiş (Interstitial) reklamlarını etkinleştir (en az 3 sayfa geçişi sonrası)</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={admobConfig.testMode}
+                  onChange={(e) => setAdmobConfig({ ...admobConfig, testMode: e.target.checked })}
+                  className="w-4 h-4 rounded text-red-600 cursor-pointer"
+                />
+                <span>Test Reklam Modu (Canlı kimlik girilmediğinde otomatik açıktır)</span>
+              </label>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+              <div className="font-black">app-ads.txt Doğrulama Durumu (Hazır):</div>
+              <code className="block font-mono text-[11px]">
+                google.com, pub-7609934234911329, DIRECT, f08c47fec0942fa0
+              </code>
+              <div className="text-[11px] text-emerald-800">
+                URL: <code>https://nobetcieczane.life/app-ads.txt</code>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={savingAdMob}
+                className="px-6 h-11 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-black text-xs sm:text-sm rounded-xl flex items-center gap-2 cursor-pointer"
+              >
+                <Save size={15} />
+                <span>{savingAdMob ? "Kaydediliyor..." : "AdMob Ayarlarını Kaydet & Senkronize Et"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCopyText(buildAdMobBuildSnippet(), "Android canlı AdMob derleme komutu")}
+                className="px-4 h-11 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Canlı Derleme Komutunu Kopyala
+              </button>
+            </div>
+          </form>
+        </>
         )}
 
         {/* 5. SEKME: ŞİFRE & SİSTEM ŞİFRELEME GÜVENLİĞİ */}

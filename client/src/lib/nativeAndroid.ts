@@ -10,7 +10,17 @@ export const MOBILE_API_ORIGIN = (
   import.meta.env.VITE_API_BASE_URL || "https://nobetcieczane.life"
 ).replace(/\/+$/, "");
 
-export const NATIVE_FALLBACK_VERSION = "1.2.0";
+export const NATIVE_FALLBACK_VERSION = "1.3.0";
+
+const DIAGNOSTICS_STORAGE_KEY = "nobetci_native_diagnostics_v1";
+const MAX_DIAGNOSTIC_ENTRIES = 20;
+
+export interface NativeDiagnosticEntry {
+  ts: string;
+  level: "error" | "rejection" | "sync" | "info";
+  message: string;
+  path?: string;
+}
 
 export interface NativeUpdateInfo {
   currentVersion: string;
@@ -22,6 +32,10 @@ export interface NativeUpdateInfo {
 
 let syncClientInstance: MobileSyncClient | null = null;
 let latestUpdateInfo: NativeUpdateInfo | null = null;
+let lastContentVersion = "";
+let lastSyncedAt = "";
+let nativeInitialized = false;
+const diagnosticBuffer: NativeDiagnosticEntry[] = [];
 const updateListeners = new Set<(info: NativeUpdateInfo | null) => void>();
 
 /**
@@ -33,6 +47,53 @@ export function isNativeApp(): boolean {
   } catch {
     return false;
   }
+}
+
+export function recordNativeDiagnostic(
+  level: NativeDiagnosticEntry["level"],
+  message: string
+): void {
+  const entry: NativeDiagnosticEntry = {
+    ts: new Date().toISOString(),
+    level,
+    message: String(message || "").slice(0, 260),
+    path: typeof window !== "undefined" ? window.location.pathname.slice(0, 120) : undefined,
+  };
+  diagnosticBuffer.push(entry);
+  if (diagnosticBuffer.length > MAX_DIAGNOSTIC_ENTRIES) {
+    diagnosticBuffer.shift();
+  }
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(DIAGNOSTICS_STORAGE_KEY, JSON.stringify(diagnosticBuffer));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getNativeDiagnostics(): {
+  isNative: boolean;
+  platform: string;
+  version: string;
+  lastContentVersion: string;
+  lastSyncedAt: string;
+  recentEvents: NativeDiagnosticEntry[];
+} {
+  let platform = "web";
+  try {
+    platform = Capacitor.getPlatform();
+  } catch {
+    // ignore
+  }
+  return {
+    isNative: isNativeApp(),
+    platform,
+    version: NATIVE_FALLBACK_VERSION,
+    lastContentVersion,
+    lastSyncedAt,
+    recentEvents: [...diagnosticBuffer],
+  };
 }
 
 function compareSemver(a: string, b: string): number {
@@ -116,8 +177,9 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateInfo | null> {
       const playUrl = String(data.androidPlayUrl || "").trim();
       const apkUrl = String(data.directApkUrl || "").trim();
       const androidFile = Array.isArray(data.files)
-        ? data.files.find((f: { platform?: string; downloadUrl?: string }) =>
-            (f.platform === "android" || f.platform === "all") && f.downloadUrl
+        ? data.files.find(
+            (f: { platform?: string; downloadUrl?: string }) =>
+              (f.platform === "android" || f.platform === "all") && f.downloadUrl
           )
         : null;
       const resolvedFileUrl = androidFile?.downloadUrl
@@ -172,10 +234,17 @@ export function startNativeWebsiteSync(): MobileSyncClient | null {
       },
     },
     onDataUpdated: (changedModules: SyncModuleName[], state: MobileSyncState) => {
+      lastContentVersion = state.contentVersion;
+      lastSyncedAt = state.lastSyncedAt || new Date().toISOString();
+      recordNativeDiagnostic("sync", `Synced modules: ${changedModules.join(", ")}`);
       try {
         window.dispatchEvent(
           new CustomEvent("nobetci:mobile-sync-updated", {
-            detail: { changedModules, contentVersion: state.contentVersion, dutyShiftKey: state.dutyShiftKey },
+            detail: {
+              changedModules,
+              contentVersion: state.contentVersion,
+              dutyShiftKey: state.dutyShiftKey,
+            },
           })
         );
       } catch {
@@ -188,22 +257,65 @@ export function startNativeWebsiteSync(): MobileSyncClient | null {
   return syncClientInstance;
 }
 
+function attachExternalLinkDelegation(): void {
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target as Element | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const rawHref = anchor.getAttribute("href") || "";
+      if (!rawHref) return;
+      // Let native system intents (tel:, mailto:, geo:, sms:) pass straight to Android OS
+      if (/^(tel:|mailto:|geo:|sms:)/i.test(rawHref)) return;
+      if (anchor.getAttribute("target") !== "_blank") return;
+      if (!/^https?:\/\//i.test(rawHref)) return;
+      try {
+        const parsed = new URL(rawHref);
+        if (parsed.origin === window.location.origin) return;
+        event.preventDefault();
+        void openExternalUrl(parsed.toString());
+      } catch {
+        // ignore malformed href
+      }
+    },
+    { capture: true }
+  );
+}
+
 /**
  * Initializes native Android integrations required for Google Play quality & live website sync:
  * - Brand-colored status bar & safe-area class on documentElement
  * - Smooth splash screen dismissal
- * - Hardware back button navigation
+ * - Global non-PII diagnostic handlers (window error & unhandledrejection)
+ * - External link delegation via @capacitor/browser (Maps, WhatsApp, legal links)
+ * - Hardware back button navigation across all 15 languages
  * - Automatic live website sync (/api/mobile/v1/version, /sync, /events SSE)
  * - App update check via /api/mobile/v1/downloads on launch & resume
+ * - Native Google AdMob + UMP consent flow
  */
 export function initNativeAndroid(): void {
-  if (!isNativeApp()) return;
+  if (!isNativeApp() || nativeInitialized) return;
+  nativeInitialized = true;
 
   try {
     document.documentElement.classList.add("native-android-app");
   } catch {
     // ignore
   }
+
+  // Non-PII runtime crash & promise rejection ring buffer
+  window.addEventListener("error", (event) => {
+    recordNativeDiagnostic("error", event.message || "Unhandled window error");
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event.reason;
+    const msg = reason instanceof Error ? reason.message : String(reason || "Unhandled rejection");
+    recordNativeDiagnostic("rejection", msg);
+  });
+
+  // Route external target="_blank" links cleanly through Chrome Custom Tabs (@capacitor/browser)
+  attachExternalLinkDelegation();
 
   if (Capacitor.getPlatform() === "android") {
     StatusBar.setBackgroundColor({ color: "#d71920" }).catch(() => {});

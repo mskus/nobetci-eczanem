@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "./firebase";
+import { isNativeApp } from "./nativeAndroid";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LOCAL_ADSENSE_KEY = "nobetci_adsense_settings_v2";
@@ -231,6 +232,7 @@ export async function loadAdSenseFromFirestore(): Promise<AdSenseConfigClient | 
 
 export function applyAdSenseScripts(cfg: AdSenseConfigClient) {
   if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (isNativeApp()) return;
   if (isScriptExcludedPath(window.location.pathname)) return;
 
   const cleanPubId =
@@ -340,6 +342,7 @@ export function useAdSense() {
   const [config, setConfig] = useState<AdSenseConfigClient>(cachedConfig);
 
   useEffect(() => {
+    if (isNativeApp()) return;
     listeners.add(setConfig);
     applyAdSenseScripts(cachedConfig);
     void hydrateAdSenseOnce();
